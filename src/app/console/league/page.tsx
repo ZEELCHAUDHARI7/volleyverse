@@ -9,6 +9,12 @@ import { plural } from "@/lib/format";
 import { byShirtNumber } from "@/lib/squad";
 import { loadPvl2025 } from "@/lib/seed/pvl-2025";
 import {
+  PVL_2026_FIXTURES,
+  PVL_2026_TEAMS,
+  loadPvl2026,
+  type Pvl26SeedResult,
+} from "@/lib/seed/pvl-2026";
+import {
   U21_LEAGUE_NAME,
   U21_SEASON_NAME,
   loadU21GuardiansTrophy,
@@ -669,6 +675,54 @@ function RemovalDialog({
  * anything is touched: "are you sure?" without a blast radius is not a
  * decision, it is a shrug.
  */
+/**
+ * Quick-start for the official PVL Season 5. Additive only: it refuses (and
+ * names the clashing teams) when old teams of the same name are still here,
+ * which is the sign that `scripts/wipe-competition-data.sql` has not been run.
+ */
+function Pvl2026LoaderCard() {
+  const store = useStore();
+  const [result, setResult] = useState<Pvl26SeedResult | null>(null);
+  const players = PVL_2026_TEAMS.reduce((n, t) => n + t.players.length, 0);
+  const results = PVL_2026_FIXTURES.filter((f) => f.sets).length;
+
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-dashed border-line bg-surface2/50 px-4 py-3">
+      <div className="min-w-0">
+        <p className="text-sm font-semibold text-ink">Load PVL Season 5</p>
+        <p className="mt-0.5 text-xs text-dim">
+          Official Prime Volleyball League Season 5 &mdash; Ahmedabad, 30 Nov &ndash; 23 Dec
+          2026. Adds the league, two pools, {plural(PVL_2026_TEAMS.length, "team")},{" "}
+          {plural(players, "player")} with shirt numbers and positions, coaches, and all{" "}
+          {plural(PVL_2026_FIXTURES.length, "group fixture")} with the{" "}
+          {plural(results, "result")} already played. Run the clean-up script first if old
+          teams are still here.
+        </p>
+        {result?.status === "loaded" && (
+          <p className="mt-1 text-xs font-semibold text-accent">
+            Loaded {plural(result.teamsAdded, "team")}, {plural(result.playersAdded, "player")},{" "}
+            {plural(result.fixturesAdded, "fixture")} ({plural(result.resultsAdded, "result")}).
+          </p>
+        )}
+        {result?.status === "already-loaded" && (
+          <p className="mt-1 text-xs font-semibold text-accent">
+            Season 5 is already loaded &mdash; nothing added.
+          </p>
+        )}
+        {result?.status === "blocked" && (
+          <p className="mt-1 text-xs font-semibold text-err">
+            Nothing added: these teams already exist &mdash; run the clean-up script first:{" "}
+            {result.blockedBy.join(", ")}.
+          </p>
+        )}
+      </div>
+      <Button variant="ghost" className="shrink-0" onClick={() => setResult(loadPvl2026(store))}>
+        Load Season 5
+      </Button>
+    </div>
+  );
+}
+
 function U21LoaderCard() {
   const store = useStore();
   const [asking, setAsking] = useState(false);
@@ -782,6 +836,9 @@ function TeamsSection() {
             </StatusChip>
           }
         />
+
+        {/* Quick-start: the official PVL Season 5 — league, pools, squads, fixtures. */}
+        <Pvl2026LoaderCard />
 
         {/* Quick-start: load the real Prime Volleyball League 2025 squads. */}
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-dashed border-line bg-surface2/50 px-4 py-3">

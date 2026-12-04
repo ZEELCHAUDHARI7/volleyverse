@@ -166,7 +166,7 @@
   Expected:
   - the message reads "Loaded 10 teams, 141 players, 35 fixtures (6 results)."
   - a second click reads "already loaded"
-  - `/` shows a next fixture and a table whose leader has at least 1 win (AD has 2)
+  - `/` shows a next fixture and a table whose leader has at least 1 win (BT, 1–0 on the 2026-12-04 data)
   - `/team` lists 10 teams, `/matches` lists 6 results
   Stop the dev server afterwards.
 
