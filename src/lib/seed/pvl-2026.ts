@@ -37,6 +37,7 @@
  *    are not known yet. Add them from the console.
  */
 
+import type { DataProvider } from "../repository";
 import type { Player, Team } from "../types";
 
 /** Competition chain the loader creates. Also used to find it on re-run. */
@@ -325,3 +326,179 @@ export const PVL_2026_FIXTURES: Pvl26Fixture[] = [
   f(34, "2026-12-19", "18:30", "CB", "BT"),
   f(35, "2026-12-19", "20:30", "KT", "AD"),
 ];
+
+// ---------------------------------------------------------------------
+// Loader
+// ---------------------------------------------------------------------
+
+/**
+ * The slice of the repository the loader writes through. A real provider
+ * satisfies it, and so does a plain test double over a `Db` document.
+ * There is no `remove` here on purpose: this loader never deletes. Old data
+ * is cleared beforehand by `scripts/wipe-competition-data.sql`.
+ */
+export type Pvl26Target = Pick<
+  DataProvider,
+  "db" | "insert" | "createMatch" | "setSetScores" | "completeMatch" | "setPublished"
+>;
+
+export interface Pvl26SeedResult {
+  status: "loaded" | "already-loaded" | "blocked";
+  /** Existing team names that clash with Season 5 teams (status "blocked"). */
+  blockedBy: string[];
+  teamsAdded: number;
+  playersAdded: number;
+  staffAdded: number;
+  fixturesAdded: number;
+  resultsAdded: number;
+}
+
+const sameName = (a: string, b: string) =>
+  a.trim().toLowerCase() === b.trim().toLowerCase();
+
+function nothingAdded(
+  status: Pvl26SeedResult["status"],
+  blockedBy: string[] = [],
+): Pvl26SeedResult {
+  return {
+    status,
+    blockedBy,
+    teamsAdded: 0,
+    playersAdded: 0,
+    staffAdded: 0,
+    fixturesAdded: 0,
+    resultsAdded: 0,
+  };
+}
+
+/**
+ * Create Prime Volleyball League Season 5 through the repository: league,
+ * season, venue, tournament with Pool A and Pool B, the ten squads with
+ * their coaches, then the 35 group fixtures, publishing the results already
+ * played.
+ *
+ * It adds nothing when:
+ *  - the league already exists (a second click, or a reload and click), or
+ *  - any existing team shares a name with a Season 5 team. That means the
+ *    clean-up script has not been run, and loading would put a second
+ *    "Goa Guardians" next to the old one, so the clashing names are returned
+ *    instead.
+ *
+ * Ids are read from what `insert` and `createMatch` return, never from
+ * `store.db`: the local provider applies writes after a re-render, so
+ * `store.db` is stale until the handler returns. Every team and player is
+ * written before the first match, so the Supabase write queue never sends a
+ * match that points at a team it has not sent yet.
+ */
+export function loadPvl2026(store: Pvl26Target): Pvl26SeedResult {
+  if (store.db.leagues.some((l) => sameName(l.name, PVL26_LEAGUE_NAME))) {
+    return nothingAdded("already-loaded");
+  }
+
+  const clashes = store.db.teams
+    .filter((t) => PVL_2026_TEAMS.some((s) => sameName(s.team.name, t.name)))
+    .map((t) => t.name);
+  if (clashes.length > 0) return nothingAdded("blocked", clashes);
+
+  // --- Competition chain ---
+  const league = store.insert("leagues", {
+    name: PVL26_LEAGUE_NAME,
+    logoUrl: null,
+    status: "active",
+  });
+  const season = store.insert("seasons", {
+    leagueId: league.id,
+    name: PVL26_SEASON_NAME,
+    startDate: PVL26_START,
+    endDate: PVL26_END,
+    status: "active",
+  });
+  // The feed names the host city but no arena, so the venue is the city.
+  const venue = store.insert("venues", {
+    name: PVL26_VENUE_NAME,
+    address: null,
+    city: PVL26_VENUE_NAME,
+    capacity: null,
+    mapUrl: null,
+  });
+  const tournament = store.insert("tournaments", {
+    seasonId: season.id,
+    divisionId: null,
+    name: PVL26_TOURNAMENT_NAME,
+    logoUrl: null,
+    organizer: null,
+    venueId: venue.id,
+    startDate: PVL26_START,
+    endDate: PVL26_END,
+    format: "GROUPS_KNOCKOUT",
+    status: "active",
+  });
+  const groupOf: Record<Pvl26Pool, string> = {
+    A: store.insert("groups", { tournamentId: tournament.id, name: "Pool A" }).id,
+    B: store.insert("groups", { tournamentId: tournament.id, name: "Pool B" }).id,
+  };
+
+  // --- Squads: every team and player before the first match ---
+  const teamIdOf = {} as Record<Pvl26Code, string>;
+  const poolOf = {} as Record<Pvl26Code, Pvl26Pool>;
+  let playersAdded = 0;
+  let staffAdded = 0;
+  for (const s of PVL_2026_TEAMS) {
+    const team = store.insert("teams", { ...s.team, honours: [] });
+    teamIdOf[s.code] = team.id;
+    poolOf[s.code] = s.pool;
+    for (const pl of s.players) {
+      store.insert("players", { ...pl, teamId: team.id });
+      playersAdded++;
+    }
+    store.insert("staff", { teamId: team.id, name: s.headCoach, role: "HEAD_COACH" });
+    staffAdded++;
+    for (const name of s.assistantCoaches) {
+      store.insert("staff", { teamId: team.id, name, role: "ASSISTANT_COACH" });
+      staffAdded++;
+    }
+  }
+
+  // --- Fixtures, then the results already played ---
+  let resultsAdded = 0;
+  for (const fx of PVL_2026_FIXTURES) {
+    const homeTeamId = teamIdOf[fx.home];
+    const awayTeamId = teamIdOf[fx.away];
+    const match = store.createMatch({
+      tournamentId: tournament.id,
+      groupId: poolOf[fx.home] === poolOf[fx.away] ? groupOf[poolOf[fx.home]] : null,
+      matchNo: fx.no,
+      dateISO: fx.date,
+      time: fx.time,
+      venueId: venue.id,
+      courtId: null,
+      homeTeamId,
+      awayTeamId,
+      totalSets: 5,
+      officials: [],
+      rosters: [],
+    });
+    if (!fx.sets) continue;
+
+    const setScores = fx.sets.map(([homePoints, awayPoints], i) => ({
+      setNo: i + 1,
+      homePoints,
+      awayPoints,
+    }));
+    const homeSets = setScores.filter((s) => s.homePoints > s.awayPoints).length;
+    store.setSetScores(match.id, setScores);
+    store.completeMatch(match.id, homeSets === 3 ? homeTeamId : awayTeamId);
+    store.setPublished(match.id, true);
+    resultsAdded++;
+  }
+
+  return {
+    status: "loaded",
+    blockedBy: [],
+    teamsAdded: PVL_2026_TEAMS.length,
+    playersAdded,
+    staffAdded,
+    fixturesAdded: PVL_2026_FIXTURES.length,
+    resultsAdded,
+  };
+}

@@ -16,7 +16,9 @@ import {
   PVL_2026_FIXTURES,
   PVL_2026_TEAMS,
   PVL26_END,
+  PVL26_LEAGUE_NAME,
   PVL26_START,
+  loadPvl2026,
 } from "./pvl-2026.ts";
 
 const qa = createRunner({
@@ -241,6 +243,315 @@ t("played sets: only #1-#6, official scores, a 3-set winner each", () => {
     winners[f.no] = home === 3 ? f.home : f.away;
   }
   assert.deepEqual(winners, { 1: "CB", 2: "GG", 3: "DT", 4: "AD", 5: "BT", 6: "MM" });
+});
+
+// ---------------------------------------------------------------------
+// Loader
+// ---------------------------------------------------------------------
+
+/**
+ * Minimal DataProvider double. Writes replace arrays rather than mutating
+ * them, mirroring the real providers, and every call is logged in order so
+ * the write sequence the Supabase queue would see can be asserted.
+ */
+function fakeStore(seed = {}) {
+  let n = 0;
+  const calls = [];
+  const db = {
+    leagues: [],
+    seasons: [],
+    divisions: [],
+    tournaments: [],
+    groups: [],
+    venues: [],
+    courts: [],
+    teams: [],
+    staff: [],
+    players: [],
+    matches: [],
+    events: [],
+    ...seed,
+  };
+  const patch = (id, fn) => {
+    db.matches = db.matches.map((m) => (m.id === id ? fn(m) : m));
+  };
+  return {
+    db,
+    calls,
+    insert(collection, row) {
+      calls.push(["insert", collection]);
+      const withId = { ...row, id: `${collection}_${++n}` };
+      db[collection] = [...db[collection], withId];
+      return withId;
+    },
+    createMatch(m) {
+      calls.push(["createMatch"]);
+      const match = {
+        ...m,
+        id: `matches_${++n}`,
+        status: "scheduled",
+        published: false,
+        winnerTeamId: null,
+        setScores: [],
+      };
+      db.matches = [...db.matches, match];
+      return match;
+    },
+    setSetScores(id, sets) {
+      calls.push(["setSetScores"]);
+      patch(id, (m) => ({ ...m, setScores: [...sets] }));
+    },
+    completeMatch(id, winnerTeamId) {
+      calls.push(["completeMatch"]);
+      patch(id, (m) => ({ ...m, status: "completed", winnerTeamId }));
+    },
+    setPublished(id, published) {
+      calls.push(["setPublished"]);
+      patch(id, (m) => ({ ...m, published }));
+    },
+  };
+}
+
+const teamId = (store, name) => {
+  const found = store.db.teams.find((x) => x.name === name);
+  assert.ok(found, `${name} was loaded`);
+  return found.id;
+};
+
+qa.suite("Loader");
+
+t("loads the full season into an empty store", () => {
+  const store = fakeStore();
+  const out = loadPvl2026(store);
+  assert.equal(out.status, "loaded");
+  assert.deepEqual(out.blockedBy, []);
+
+  assert.equal(store.db.leagues.length, 1);
+  assert.equal(store.db.leagues[0].name, "Prime Volleyball League");
+  assert.equal(store.db.leagues[0].status, "active");
+
+  assert.equal(store.db.seasons.length, 1);
+  const season = store.db.seasons[0];
+  assert.deepEqual(
+    { leagueId: season.leagueId, name: season.name, startDate: season.startDate, endDate: season.endDate, status: season.status },
+    { leagueId: store.db.leagues[0].id, name: "Season 5", startDate: "2026-11-30", endDate: "2026-12-23", status: "active" },
+  );
+
+  assert.equal(store.db.venues.length, 1);
+  const venue = store.db.venues[0];
+  assert.deepEqual(
+    { name: venue.name, city: venue.city, address: venue.address, capacity: venue.capacity, mapUrl: venue.mapUrl },
+    { name: "Ahmedabad", city: "Ahmedabad", address: null, capacity: null, mapUrl: null },
+  );
+
+  assert.equal(store.db.tournaments.length, 1);
+  const tour = store.db.tournaments[0];
+  assert.deepEqual(
+    {
+      seasonId: tour.seasonId, name: tour.name, format: tour.format, status: tour.status,
+      venueId: tour.venueId, startDate: tour.startDate, endDate: tour.endDate,
+    },
+    {
+      seasonId: season.id, name: "PVL Season 5", format: "GROUPS_KNOCKOUT", status: "active",
+      venueId: venue.id, startDate: "2026-11-30", endDate: "2026-12-23",
+    },
+  );
+
+  assert.deepEqual(store.db.groups.map((g) => g.name).sort(), ["Pool A", "Pool B"]);
+  for (const g of store.db.groups) assert.equal(g.tournamentId, tour.id);
+
+  assert.equal(store.db.teams.length, 10);
+  assert.equal(store.db.players.length, 141);
+  assert.equal(store.db.staff.length, 26);
+  assert.equal(store.db.staff.filter((s) => s.role === "HEAD_COACH").length, 10);
+  assert.equal(store.db.staff.filter((s) => s.role === "ASSISTANT_COACH").length, 16);
+  assert.equal(store.db.matches.length, 35);
+
+  assert.deepEqual(
+    {
+      teamsAdded: out.teamsAdded, playersAdded: out.playersAdded, staffAdded: out.staffAdded,
+      fixturesAdded: out.fixturesAdded, resultsAdded: out.resultsAdded,
+    },
+    { teamsAdded: 10, playersAdded: 141, staffAdded: 26, fixturesAdded: 35, resultsAdded: 6 },
+  );
+});
+
+t("players and coaches land on their own team", () => {
+  const store = fakeStore();
+  loadPvl2026(store);
+  const mm = teamId(store, "Mumbai Meteors");
+  const mmPlayers = store.db.players.filter((p) => p.teamId === mm);
+  assert.equal(mmPlayers.length, 15);
+  const kristers = store.db.players.find((p) => p.fullName === "Kristers Dardzāns");
+  assert.deepEqual(
+    { teamId: kristers.teamId, jerseyNo: kristers.jerseyNo, position: kristers.position, nationality: kristers.nationality },
+    { teamId: mm, jerseyNo: 14, position: "U", nationality: "Latvia" },
+  );
+  const ch = teamId(store, "Calicut Heroes");
+  const chStaff = store.db.staff.filter((s) => s.teamId === ch).map((s) => [s.role, s.name]);
+  assert.deepEqual(chStaff, [
+    ["HEAD_COACH", "P Sivabalan"],
+    ["ASSISTANT_COACH", "Vijesh Govindan"],
+    ["ASSISTANT_COACH", "Ahamed Faiz P A"],
+  ]);
+  const tbh = store.db.teams.find((x) => x.name === "Telugu Black Hawks");
+  assert.deepEqual(
+    { shortName: tbh.shortName, city: tbh.city, founded: tbh.founded, logoUrl: tbh.logoUrl },
+    { shortName: "TBH", city: "Hyderabad", founded: 2026, logoUrl: null },
+  );
+});
+
+t("fixtures carry number, date, time, venue and best-of-5", () => {
+  const store = fakeStore();
+  loadPvl2026(store);
+  const venueId = store.db.venues[0].id;
+  const tourId = store.db.tournaments[0].id;
+  assert.deepEqual(
+    store.db.matches.map((m) => m.matchNo),
+    Array.from({ length: 35 }, (_, i) => i + 1),
+  );
+  for (const m of store.db.matches) {
+    assert.equal(m.venueId, venueId);
+    assert.equal(m.tournamentId, tourId);
+    assert.equal(m.totalSets, 5);
+    assert.equal(m.courtId, null);
+    assert.deepEqual(m.officials, []);
+    assert.deepEqual(m.rosters, []);
+  }
+  const m17 = store.db.matches.find((m) => m.matchNo === 17);
+  assert.deepEqual(
+    { dateISO: m17.dateISO, time: m17.time, homeTeamId: m17.homeTeamId, awayTeamId: m17.awayTeamId },
+    {
+      dateISO: "2026-12-09", time: "18:30",
+      homeTeamId: teamId(store, "Calicut Heroes"), awayTeamId: teamId(store, "Kolkata Thunderbolts"),
+    },
+  );
+});
+
+t("pools: within-pool fixtures get the pool, cross-pool get null", () => {
+  const store = fakeStore();
+  loadPvl2026(store);
+  const poolA = store.db.groups.find((g) => g.name === "Pool A").id;
+  const poolB = store.db.groups.find((g) => g.name === "Pool B").id;
+  assert.equal(store.db.matches.filter((m) => m.groupId === poolA).length, 10);
+  assert.equal(store.db.matches.filter((m) => m.groupId === poolB).length, 10);
+  assert.equal(store.db.matches.filter((m) => m.groupId === null).length, 15);
+  // #1 AD-CB is Pool A; #2 GG-KB is Pool B; #5 BT-KT crosses pools.
+  const byNo = (no) => store.db.matches.find((m) => m.matchNo === no);
+  assert.equal(byNo(1).groupId, poolA);
+  assert.equal(byNo(2).groupId, poolB);
+  assert.equal(byNo(5).groupId, null);
+});
+
+t("played results keep official home/away orientation", () => {
+  const store = fakeStore();
+  const out = loadPvl2026(store);
+  const m1 = store.db.matches.find((m) => m.matchNo === 1);
+  assert.equal(m1.homeTeamId, teamId(store, "Ahmedabad Defenders"));
+  assert.deepEqual(m1.setScores, [
+    { setNo: 1, homePoints: 5, awayPoints: 15 },
+    { setNo: 2, homePoints: 11, awayPoints: 15 },
+    { setNo: 3, homePoints: 15, awayPoints: 10 },
+    { setNo: 4, homePoints: 19, awayPoints: 21 },
+  ]);
+  assert.equal(m1.winnerTeamId, teamId(store, "Chennai Blitz"));
+  assert.equal(m1.status, "completed");
+  assert.equal(m1.published, true);
+
+  const m5 = store.db.matches.find((m) => m.matchNo === 5);
+  assert.deepEqual(m5.setScores[0], { setNo: 1, homePoints: 21, awayPoints: 20 });
+  assert.equal(m5.winnerTeamId, teamId(store, "Bengaluru Torpedoes"));
+
+  const done = store.db.matches.filter((m) => m.status === "completed");
+  assert.deepEqual(done.map((m) => m.matchNo), [1, 2, 3, 4, 5, 6]);
+  assert.ok(done.every((m) => m.published));
+  const open = store.db.matches.filter((m) => m.status === "scheduled");
+  assert.equal(open.length, 29);
+  assert.ok(open.every((m) => !m.published && m.winnerTeamId === null && m.setScores.length === 0));
+  assert.equal(out.resultsAdded, 6);
+});
+
+t("teams and players are written before any match", () => {
+  const store = fakeStore();
+  loadPvl2026(store);
+  const firstMatch = store.calls.findIndex(([method]) => method === "createMatch");
+  const lastRoster = store.calls.findLastIndex(
+    ([method, col]) => method === "insert" && (col === "teams" || col === "players"),
+  );
+  assert.ok(firstMatch > 0, "matches were created");
+  assert.ok(firstMatch > lastRoster, `first createMatch (${firstMatch}) after last team/player insert (${lastRoster})`);
+});
+
+t("results are written in order: set scores, then winner, then publish", () => {
+  const store = fakeStore();
+  loadPvl2026(store);
+  const tail = store.calls.filter(([m]) => m !== "insert" && m !== "createMatch").map(([m]) => m);
+  assert.equal(tail.length, 18);
+  for (let i = 0; i < tail.length; i += 3) {
+    assert.deepEqual(tail.slice(i, i + 3), ["setSetScores", "completeMatch", "setPublished"]);
+  }
+});
+
+t("second run adds nothing", () => {
+  const store = fakeStore();
+  loadPvl2026(store);
+  const before = Object.fromEntries(Object.entries(store.db).map(([k, v]) => [k, v.length]));
+  const callsBefore = store.calls.length;
+  const out = loadPvl2026(store);
+  assert.equal(out.status, "already-loaded");
+  assert.deepEqual(
+    [out.teamsAdded, out.playersAdded, out.staffAdded, out.fixturesAdded, out.resultsAdded],
+    [0, 0, 0, 0, 0],
+  );
+  const after = Object.fromEntries(Object.entries(store.db).map(([k, v]) => [k, v.length]));
+  assert.deepEqual(after, before);
+  assert.equal(store.calls.length, callsBefore, "no write was issued");
+});
+
+t("refuses when a same-named team exists, and writes nothing", () => {
+  const store = fakeStore({
+    teams: [
+      { id: "t_old", name: "Goa Guardians", shortName: "GOA", logoUrl: null, city: "Goa", founded: null, honours: [] },
+      { id: "t_other", name: "QA-Hawks", shortName: "QAH", logoUrl: null, city: null, founded: null, honours: [] },
+    ],
+  });
+  const out = loadPvl2026(store);
+  assert.equal(out.status, "blocked");
+  assert.deepEqual(out.blockedBy, ["Goa Guardians"]);
+  assert.equal(store.calls.length, 0, "no write was issued");
+  assert.equal(store.db.leagues.length, 0);
+  assert.equal(store.db.matches.length, 0);
+  assert.equal(out.teamsAdded, 0);
+});
+
+t("same-name check ignores case and surrounding spaces", () => {
+  const store = fakeStore({
+    teams: [{ id: "t_old", name: "  mumbai meteors ", shortName: "MUM", logoUrl: null, city: null, founded: null, honours: [] }],
+  });
+  const out = loadPvl2026(store);
+  assert.equal(out.status, "blocked");
+  assert.deepEqual(out.blockedBy, ["  mumbai meteors "]);
+  assert.equal(store.calls.length, 0);
+});
+
+t("an unrelated league or team does not block the load", () => {
+  const store = fakeStore({
+    leagues: [{ id: "l_old", name: "VolleyVerse League", logoUrl: null, status: "active" }],
+    teams: [{ id: "t_qa", name: "QA-Falcons", shortName: "QAF", logoUrl: null, city: null, founded: null, honours: [] }],
+  });
+  const out = loadPvl2026(store);
+  assert.equal(out.status, "loaded");
+  assert.equal(store.db.leagues.length, 2);
+  assert.equal(store.db.teams.length, 11);
+});
+
+t("an existing Season 5 league counts as already loaded", () => {
+  const store = fakeStore({
+    leagues: [{ id: "l_pvl", name: PVL26_LEAGUE_NAME, logoUrl: null, status: "active" }],
+  });
+  const out = loadPvl2026(store);
+  assert.equal(out.status, "already-loaded");
+  assert.equal(store.calls.length, 0);
 });
 
 qa.finish();
