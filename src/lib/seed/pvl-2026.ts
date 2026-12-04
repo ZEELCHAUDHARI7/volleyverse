@@ -37,7 +37,7 @@
  *    are not known yet. Add them from the console.
  */
 
-import type { DataProvider } from "../repository";
+import type { DataProvider, SyncStatus } from "../repository";
 import type { Player, Team } from "../types";
 
 /** Competition chain the loader creates. Also used to find it on re-run. */
@@ -501,4 +501,62 @@ export function loadPvl2026(store: Pvl26Target): Pvl26SeedResult {
     fixturesAdded: PVL_2026_FIXTURES.length,
     resultsAdded,
   };
+}
+
+/**
+ * Why the load can't run right now, or null when it can.
+ *
+ * Only a settled store is safe to check: in local mode, or synced with
+ * Supabase. While connecting or offline, the first read may not have
+ * arrived, so "no Season 5 league" could just be an empty snapshot and a
+ * click would queue a second copy of the season. While syncing, an earlier
+ * load (or any other change) is still uploading.
+ */
+export function pvl26LoadBlockedReason(status: SyncStatus): string | null {
+  switch (status) {
+    case "local":
+    case "synced":
+      return null;
+    case "connecting":
+      return "Connecting to the database — the button unlocks once the header reads Synced.";
+    case "syncing":
+      return "Saving changes to the database — the button unlocks once the header reads Synced.";
+    case "offline":
+      return "You're offline. Reconnect, and wait for the header to read Synced.";
+    case "error":
+      return "The database refused a change. Deal with the error banner first.";
+  }
+}
+
+/**
+ * What to tell the admin after a load: the card reports "Loaded" as soon as
+ * the writes are queued, but on Supabase about 400 of them then upload one at
+ * a time. Leaving the page early stops the upload, so say so. Null in local
+ * mode, where there is no database to wait for.
+ */
+export function pvl26SaveNote(
+  status: SyncStatus,
+): { tone: "info" | "ok" | "err"; text: string } | null {
+  switch (status) {
+    case "local":
+      return null;
+    case "connecting":
+    case "syncing":
+      return {
+        tone: "info",
+        text: "Saving to the database — keep this page open until the header reads Synced.",
+      };
+    case "offline":
+      return {
+        tone: "info",
+        text: "Offline — the season is saved in this browser and uploads when you reconnect. Keep this page open.",
+      };
+    case "synced":
+      return { tone: "ok", text: "Saved to the database." };
+    case "error":
+      return {
+        tone: "err",
+        text: "The database refused part of the load — see the error banner before anything else.",
+      };
+  }
 }

@@ -19,6 +19,8 @@ import {
   PVL26_LEAGUE_NAME,
   PVL26_START,
   loadPvl2026,
+  pvl26LoadBlockedReason,
+  pvl26SaveNote,
 } from "./pvl-2026.ts";
 
 const qa = createRunner({
@@ -552,6 +554,38 @@ t("an existing Season 5 league counts as already loaded", () => {
   const out = loadPvl2026(store);
   assert.equal(out.status, "already-loaded");
   assert.equal(store.calls.length, 0);
+});
+
+
+qa.suite("Saving to the database");
+
+t("the load runs only on a settled store: local, or synced with Supabase", () => {
+  assert.equal(pvl26LoadBlockedReason("local"), null);
+  assert.equal(pvl26LoadBlockedReason("synced"), null);
+});
+
+t("the load waits while the database is connecting, saving, offline or refusing", () => {
+  // Connecting or offline: the first read may not have arrived, so "no
+  // Season 5 league here" could be a blank snapshot, and a click would queue
+  // a second copy of the season. Syncing: a load is still uploading.
+  for (const s of ["connecting", "syncing", "offline", "error"]) {
+    const reason = pvl26LoadBlockedReason(s);
+    assert.equal(typeof reason, "string", `${s} blocks the load`);
+    assert.ok(reason.length > 0);
+  }
+});
+
+t("after a load, the card says whether it has reached the database", () => {
+  // Local mode has no database: the "Loaded" line is the whole story.
+  assert.equal(pvl26SaveNote("local"), null);
+  // ~400 writes upload one at a time; leaving early strands the rest.
+  for (const s of ["connecting", "syncing", "offline"]) {
+    const note = pvl26SaveNote(s);
+    assert.equal(note.tone, "info", s);
+    assert.match(note.text, /keep this page open/i, s);
+  }
+  assert.equal(pvl26SaveNote("synced").tone, "ok");
+  assert.equal(pvl26SaveNote("error").tone, "err");
 });
 
 qa.finish();

@@ -12,6 +12,8 @@ import {
   PVL_2026_FIXTURES,
   PVL_2026_TEAMS,
   loadPvl2026,
+  pvl26LoadBlockedReason,
+  pvl26SaveNote,
   type Pvl26SeedResult,
 } from "@/lib/seed/pvl-2026";
 import {
@@ -665,26 +667,22 @@ function RemovalDialog({
 }
 
 /**
- * Guardians Trophy U21 quick-start.
- *
- * Unlike the PVL loader next to it, this one DELETES. All seven U21 clubs
- * share a name with a PVL 2025 franchise, and one name cannot hold two
- * squads, so loading rebuilds those teams — taking their players, staff and
- * played matches with them, and with the matches every statistic derived from
- * them. The operator sees the real counts from `previewU21Replace` before
- * anything is touched: "are you sure?" without a blast radius is not a
- * decision, it is a shrug.
- */
-/**
  * Quick-start for the official PVL Season 5. Additive only: it refuses (and
  * names the clashing teams) when old teams of the same name are still here,
  * which is the sign that `scripts/wipe-competition-data.sql` has not been run.
+ *
+ * On Supabase the load is ~400 queued writes, so the card follows the sync
+ * state: the button waits for a settled store, and after a load it says
+ * whether the season has reached the database yet.
  */
 function Pvl2026LoaderCard() {
   const store = useStore();
   const [result, setResult] = useState<Pvl26SeedResult | null>(null);
   const players = PVL_2026_TEAMS.reduce((n, t) => n + t.players.length, 0);
   const results = PVL_2026_FIXTURES.filter((f) => f.sets).length;
+  const blocked = pvl26LoadBlockedReason(store.syncStatus);
+  const saveNote = result?.status === "loaded" ? pvl26SaveNote(store.syncStatus) : null;
+  const noteTone = { info: "text-dim", ok: "text-ok", err: "text-err" } as const;
 
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-dashed border-line bg-surface2/50 px-4 py-3">
@@ -704,6 +702,9 @@ function Pvl2026LoaderCard() {
             {plural(result.fixturesAdded, "fixture")} ({plural(result.resultsAdded, "result")}).
           </p>
         )}
+        {saveNote && (
+          <p className={`mt-1 text-xs font-semibold ${noteTone[saveNote.tone]}`}>{saveNote.text}</p>
+        )}
         {result?.status === "already-loaded" && (
           <p className="mt-1 text-xs font-semibold text-accent">
             Season 5 is already loaded &mdash; nothing added.
@@ -715,14 +716,33 @@ function Pvl2026LoaderCard() {
             {result.blockedBy.join(", ")}.
           </p>
         )}
+        {blocked && result?.status !== "loaded" && (
+          <p className="mt-1 text-xs text-dim">{blocked}</p>
+        )}
       </div>
-      <Button variant="ghost" className="shrink-0" onClick={() => setResult(loadPvl2026(store))}>
+      <Button
+        variant="ghost"
+        className="shrink-0"
+        disabled={blocked !== null}
+        onClick={() => setResult(loadPvl2026(store))}
+      >
         Load Season 5
       </Button>
     </div>
   );
 }
 
+/**
+ * Guardians Trophy U21 quick-start.
+ *
+ * Unlike the PVL loader next to it, this one DELETES. All seven U21 clubs
+ * share a name with a PVL 2025 franchise, and one name cannot hold two
+ * squads, so loading rebuilds those teams — taking their players, staff and
+ * played matches with them, and with the matches every statistic derived from
+ * them. The operator sees the real counts from `previewU21Replace` before
+ * anything is touched: "are you sure?" without a blast radius is not a
+ * decision, it is a shrug.
+ */
 function U21LoaderCard() {
   const store = useStore();
   const [asking, setAsking] = useState(false);
