@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { seasonLabel } from "@/lib/format";
 import { kickoffISO, pickNextFixture } from "@/lib/live-score";
 import { lines, seasonRecord, standings, topBy } from "@/lib/metrics";
 import type { RecordStat } from "@/lib/metrics";
@@ -158,7 +159,7 @@ export default function ShowcaseHome() {
             className="data-type mb-5 text-[11px] font-semibold uppercase tracking-[0.4em]"
             style={{ color: "var(--brand-flood)" }}
           >
-            {season ? `Season ${season.name}` : "Professional volleyball, tracked live"}
+            {season ? seasonLabel(season.name) : "Professional volleyball, tracked live"}
           </p>
           <h1 className="hero-type text-[clamp(3.2rem,13vw,12rem)] text-ink">
             {lit ? (

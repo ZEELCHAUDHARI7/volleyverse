@@ -5,7 +5,7 @@ import { useActiveLeague, useStore } from "@/lib/store";
 import { checkCapacity, checkHeightCm, checkShirtNumber } from "@/lib/number-fields";
 import { nameTaken, takenMessage } from "@/lib/duplicates";
 import { dateRangeProblem } from "@/lib/date-range";
-import { plural } from "@/lib/format";
+import { plural, seasonLabel } from "@/lib/format";
 import { byShirtNumber } from "@/lib/squad";
 import { loadPvl2025 } from "@/lib/seed/pvl-2025";
 import {
@@ -218,7 +218,7 @@ function CompetitionSection() {
                 {league.name}
               </p>
               <p className="text-xs text-dim">
-                {season ? `Season ${season.name}` : "No season yet"}
+                {season ? seasonLabel(season.name) : "No season yet"}
               </p>
             </div>
           </div>
