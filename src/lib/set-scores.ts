@@ -12,18 +12,25 @@ export function removedSets(before: MatchSet[], after: MatchSet[]): MatchSet[] {
 }
 
 /**
- * Points that take a set. A match does not record which tracker scored it:
- * /spikes plays every set to 15, /rally plays to 25 with a 15-point decider.
+ * Could this score end a set? A match does not record which tracker scored
+ * it: /spikes plays every set to 15 under PVL rules, /rally plays to 25 with
+ * a 15-point decider.
+ *
+ * A PVL set to 15 goes to the first team to reach 15, and a two-point lead
+ * is needed only after 14-14. Super Point and Super Serve rallies are worth
+ * two, so before deuce a set can end at 16 (14 plus a 2-point rally) or at
+ * 15-14 (13-14 plus one). In deuce, a 2-point rally from a one-point lead
+ * ends it three clear (16-15 to 18-15), and the referee can close a deuce
+ * on a 2-point rally one clear (the official 21-20). A set to 25 keeps the
+ * plain two-point rule, and judges every score from 25 up, so 25-24 is open.
  */
-const SET_TARGETS = [15, 25];
-
-/** Could this score end a set at one of SET_TARGETS? */
 function isFinishedSet(a: number, b: number): boolean {
   const won = Math.max(a, b);
   const lost = Math.min(a, b);
-  return SET_TARGETS.some((target) =>
-    won === target ? lost <= target - 2 : won > target && won - lost === 2,
-  );
+  const lead = won - lost;
+  const pvl15 = won < 25 && (lost <= 13 ? won === 15 || won === 16 : lead >= 1 && lead <= 3);
+  const to25 = won === 25 ? lost <= 23 : won > 25 && lead === 2;
+  return pvl15 || to25;
 }
 
 /**
@@ -46,7 +53,7 @@ export function setScoreProblems(sets: MatchSet[], totalSets: number): string[] 
       problems.push(`${score} is level. A set cannot finish level.`);
     } else if (!isFinishedSet(s.homePoints, s.awayPoints)) {
       problems.push(
-        `${score} is not a finished score. A set ends when a team reaches 15 or 25 points with a two-point lead.`,
+        `${score} is not a finished score. A set ends at 15 (16 after a Super Point or Super Serve, deuce from 14-14), or at 25 with a two-point lead.`,
       );
     } else if (s.homePoints > s.awayPoints) {
       home++;

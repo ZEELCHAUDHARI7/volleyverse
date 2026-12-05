@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import { createRunner } from "./console-ui.mjs";
 import { removedSets, setScoreProblems } from "./set-scores.ts";
+import { PVL_2026_FIXTURES } from "./seed/pvl-2026.ts";
 
 const qa = createRunner({
   title: "VOLLEYTICS QA AGENT",
@@ -50,8 +51,7 @@ t("extra points end two clear", () => {
   assert.deepEqual(setScoreProblems([set(1, 17, 15), set(2, 27, 25)], 5), []);
 });
 
-t("past the target, a set ends the moment one side is two clear", () => {
-  assert.equal(setScoreProblems([set(1, 18, 15)], 3).length, 1);
+t("past 25, a set ends the moment one side is two clear", () => {
   assert.equal(setScoreProblems([set(1, 26, 20)], 3).length, 1);
 });
 
@@ -87,6 +87,41 @@ t("a gap in the sets is reported", () => {
 t("no sets at all is not a score problem", () => {
   // Deleting every set goes through its own question instead.
   assert.deepEqual(setScoreProblems([], 3), []);
+});
+
+qa.suite("PVL sets to 15: Super Point and Super Serve rallies count double");
+
+t("every official PVL Season 5 result so far can be saved", () => {
+  // The review page refused real PVL finals such as 8-16 and 21-20.
+  const played = PVL_2026_FIXTURES.filter((f) => f.sets);
+  assert.ok(played.length >= 8);
+  for (const f of played) {
+    const sets = f.sets.map(([h, a], i) => set(i + 1, h, a));
+    assert.deepEqual(setScoreProblems(sets, 5), [], `match ${f.no}`);
+  }
+});
+
+t("15-14 is finished: a 2-point rally from 13-14 reaches 15 first", () => {
+  assert.deepEqual(setScoreProblems([set(1, 15, 14)], 3), []);
+});
+
+t("16 is finished before deuce: a 2-point rally from 14", () => {
+  assert.deepEqual(setScoreProblems([set(1, 16, 13), set(2, 8, 16)], 3), []);
+});
+
+t("before deuce a set to 15 cannot run past 16", () => {
+  assert.equal(setScoreProblems([set(1, 17, 13)], 3).length, 1);
+});
+
+t("in a 14-14 deuce, a lead of three can finish a set but four cannot", () => {
+  // 16-15, then a 2-point rally: 18-15. A two-point lead already ends it.
+  assert.deepEqual(setScoreProblems([set(1, 18, 15)], 3), []);
+  assert.equal(setScoreProblems([set(1, 19, 15)], 3).length, 1);
+});
+
+t("sets to 25 keep the two-point rule", () => {
+  assert.equal(setScoreProblems([set(1, 25, 24)], 3).length, 1);
+  assert.equal(setScoreProblems([set(1, 26, 23)], 3).length, 1);
 });
 
 qa.finish();

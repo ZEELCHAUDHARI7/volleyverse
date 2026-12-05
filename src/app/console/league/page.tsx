@@ -8,6 +8,7 @@ import { dateRangeProblem } from "@/lib/date-range";
 import { plural, seasonLabel } from "@/lib/format";
 import { byShirtNumber } from "@/lib/squad";
 import { loadPvl2025 } from "@/lib/seed/pvl-2025";
+import { demoLoadersShown } from "@/lib/seed/demo-loaders";
 import {
   PVL_2026_FIXTURES,
   PVL_2026_TEAMS,
@@ -860,7 +861,9 @@ function TeamsSection() {
         {/* Quick-start: the official PVL Season 5 — league, pools, squads, fixtures. */}
         <Pvl2026LoaderCard />
 
-        {/* Quick-start: load the real Prime Volleyball League 2025 squads. */}
+        {/* Quick-start: load the real Prime Volleyball League 2025 squads.
+            Local test mode only, like the U21 loader below (demo-loaders.ts). */}
+        {demoLoadersShown(store.syncStatus) && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-dashed border-line bg-surface2/50 px-4 py-3">
           <div className="min-w-0">
             <p className="text-sm font-semibold text-ink">Load PVL 2025 roster</p>
@@ -887,9 +890,10 @@ function TeamsSection() {
             Load roster
           </Button>
         </div>
+        )}
 
         {/* Quick-start: the U21 competition — league, season, tournament and squads. */}
-        <U21LoaderCard />
+        {demoLoadersShown(store.syncStatus) && <U21LoaderCard />}
 
         {db.teams.length >= 2 && (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-accent/30 bg-accent/5 px-4 py-3">
