@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { groupByDay, latestResults, localDateISO, upcomingFixtures } from "@/lib/home";
 import { lines, topBy } from "@/lib/metrics";
 import {
   Aurora,
@@ -11,8 +12,14 @@ import {
 } from "@/components/showcase";
 
 export default function MatchesPage() {
-  const { ready, db, matches, events } = usePublished();
+  const { ready, db, matches: published, events } = usePublished();
   if (!ready) return <ShowcaseSkeleton />;
+
+  // Same-day matches in kick-off order, newest first.
+  const matches = latestResults(published);
+  const now = Date.now();
+  const fixtureDays = groupByDay(upcomingFixtures(db.matches, now), localDateISO(now));
+  const teamName = (id: string) => db.teams.find((t) => t.id === id)?.name ?? "TBD";
 
   return (
     <div className="relative overflow-hidden">
@@ -26,6 +33,14 @@ export default function MatchesPage() {
           <p className="mt-3 max-w-md text-sm text-dim sm:text-base">
             Every published match, with the numbers that decided it.
           </p>
+          {fixtureDays.length > 0 && (
+            <a
+              href="#upcoming"
+              className="data-type mt-4 inline-block text-[11px] font-semibold uppercase tracking-[0.25em] text-accent"
+            >
+              Upcoming fixtures ↓
+            </a>
+          )}
         </Reveal>
 
         <div className="mt-10 space-y-3">
@@ -49,8 +64,6 @@ export default function MatchesPage() {
             );
             const top = topBy(ls, "points");
             const topPlayer = top && db.players.find((p) => p.id === top.playerId);
-            const teamName = (id: string) =>
-              db.teams.find((t) => t.id === id)?.name ?? "TBD";
             const venue = db.venues.find((v) => v.id === m.venueId);
             let homeSets = 0;
             let awaySets = 0;
@@ -107,6 +120,53 @@ export default function MatchesPage() {
             );
           })}
         </div>
+
+        {fixtureDays.length > 0 && (
+          <section id="upcoming" className="mt-16 scroll-mt-24">
+            <SectionLabel>Schedule</SectionLabel>
+            <h2 className="stat-display text-4xl font-extrabold uppercase sm:text-5xl">
+              Upcoming <span className="text-gradient">Fixtures</span>
+            </h2>
+            {fixtureDays.map((g) => (
+              <div key={g.dateISO} className="mt-8">
+                <p className="data-type text-[11px] font-semibold uppercase tracking-[0.3em] text-accent">
+                  {g.label}
+                </p>
+                <ul className="card-premium mt-2 divide-y divide-line/60 rounded-2xl">
+                  {g.items.map((m) => {
+                    const venue = db.venues.find((v) => v.id === m.venueId);
+                    return (
+                      <li key={m.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-5 py-4">
+                        <span className="data-type tnum w-12 shrink-0 text-sm text-dim">
+                          {m.time ? m.time.slice(0, 5) : "TBC"}
+                        </span>
+                        <span className="min-w-0 flex-1 font-semibold">
+                          <span className="block sm:hidden">
+                            <span className="block truncate">{teamName(m.homeTeamId)}</span>
+                            <span className="block truncate">{teamName(m.awayTeamId)}</span>
+                          </span>
+                          <span className="hidden sm:inline">
+                            {teamName(m.homeTeamId)} <span className="text-dim">v</span>{" "}
+                            {teamName(m.awayTeamId)}
+                          </span>
+                        </span>
+                        <span className="data-type shrink-0 text-[10px] uppercase tracking-wider text-dim">
+                          {m.matchNo ? `M${m.matchNo}` : ""}
+                          {venue && (
+                            <span className="hidden sm:inline">
+                              {m.matchNo ? " · " : ""}
+                              {venue.name}
+                            </span>
+                          )}
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            ))}
+          </section>
+        )}
       </div>
     </div>
   );
