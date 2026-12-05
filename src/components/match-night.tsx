@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
+import { revealWords } from "@/lib/char-reveal";
 
 /**
  * MATCH NIGHT effect kit.
@@ -152,30 +153,28 @@ export function CharReveal({
   lineDelay?: number;
   className?: string;
 }) {
-  let i = 0;
+  // Each word is one nowrap unit, so a line breaks only between words.
   return (
     <span className={className} aria-label={text} role="text">
-      {text.split("").map((ch, k) => {
-        if (ch === " ")
-          return (
-            <span key={k} aria-hidden>
-              {" "}
-            </span>
-          );
-        const d = i++;
-        return (
-          <span key={k} className="char-reveal" aria-hidden>
-            <span
-              style={{
-                ["--char-i" as string]: d,
-                ["--line-d" as string]: `${lineDelay}ms`,
-              }}
-            >
-              {ch}
-            </span>
+      {revealWords(text).map((word, w) => (
+        <Fragment key={w}>
+          {w > 0 && <span aria-hidden> </span>}
+          <span className="whitespace-nowrap" aria-hidden>
+            {word.map(({ ch, i }) => (
+              <span key={i} className="char-reveal">
+                <span
+                  style={{
+                    ["--char-i" as string]: i,
+                    ["--line-d" as string]: `${lineDelay}ms`,
+                  }}
+                >
+                  {ch}
+                </span>
+              </span>
+            ))}
           </span>
-        );
-      })}
+        </Fragment>
+      ))}
     </span>
   );
 }
