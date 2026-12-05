@@ -10,7 +10,7 @@
  * https://primevolleyballleague.com/api/public/teams?season=5 and
  * https://primevolleyballleague.com/api/public/fixtures. Squads, coaches and
  * fixtures were snapshotted on 2026-12-03; results were re-pulled on
- * 2026-12-04. Wikipedia (48 matches, "Super 5") and Sportskeeda (1 Oct squads)
+ * 2026-12-05. Wikipedia (48 matches, "Super 5") and Sportskeeda (1 Oct squads)
  * are stale and are not used.
  *
  * DATA-FIDELITY RULES (nothing is invented):
@@ -296,8 +296,8 @@ export const PVL_2026_FIXTURES: Pvl26Fixture[] = [
   f(4, "2026-12-02", "18:30", "AD", "CH", [[15, 13], [10, 15], [15, 11], [15, 12]]),
   f(5, "2026-12-03", "18:30", "BT", "KT", [[21, 20], [15, 8], [15, 11]]),
   f(6, "2026-12-03", "20:30", "MM", "DT", [[10, 15], [15, 13], [18, 16], [15, 12]]),
-  f(7, "2026-12-04", "18:30", "TBH", "KB"),
-  f(8, "2026-12-04", "20:30", "CH", "CB"),
+  f(7, "2026-12-04", "18:30", "TBH", "KB", [[21, 19], [15, 17], [10, 15], [12, 15]]),
+  f(8, "2026-12-04", "20:30", "CH", "CB", [[15, 8], [15, 17], [11, 15], [17, 15], [15, 10]]),
   f(9, "2026-12-05", "18:30", "DT", "GG"),
   f(10, "2026-12-05", "20:30", "BT", "MM"),
   f(11, "2026-12-06", "18:30", "CH", "TBH"),

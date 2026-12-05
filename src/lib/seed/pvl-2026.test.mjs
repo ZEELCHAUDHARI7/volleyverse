@@ -214,9 +214,9 @@ t("season dates span the whole event", () => {
   assert.equal(PVL26_END, "2026-12-23");
 });
 
-t("played sets: only #1-#6, official scores, a 3-set winner each", () => {
+t("played sets: only #1-#8, official scores, a 3-set winner each", () => {
   const played = PVL_2026_FIXTURES.filter((f) => f.sets);
-  assert.deepEqual(played.map((f) => f.no), [1, 2, 3, 4, 5, 6]);
+  assert.deepEqual(played.map((f) => f.no), [1, 2, 3, 4, 5, 6, 7, 8]);
   // The official finals, [home, away]. #5 set 1 is 21-20: Super Point counts
   // double, so a one-point margin is a legal PVL set and is not checked.
   assert.deepEqual(
@@ -228,6 +228,8 @@ t("played sets: only #1-#6, official scores, a 3-set winner each", () => {
       4: [[15, 13], [10, 15], [15, 11], [15, 12]],
       5: [[21, 20], [15, 8], [15, 11]],
       6: [[10, 15], [15, 13], [18, 16], [15, 12]],
+      7: [[21, 19], [15, 17], [10, 15], [12, 15]],
+      8: [[15, 8], [15, 17], [11, 15], [17, 15], [15, 10]],
     },
   );
   const winners = {};
@@ -244,7 +246,7 @@ t("played sets: only #1-#6, official scores, a 3-set winner each", () => {
     assert.ok((home === 3) !== (away === 3), `#${f.no} has exactly one 3-set winner`);
     winners[f.no] = home === 3 ? f.home : f.away;
   }
-  assert.deepEqual(winners, { 1: "CB", 2: "GG", 3: "DT", 4: "AD", 5: "BT", 6: "MM" });
+  assert.deepEqual(winners, { 1: "CB", 2: "GG", 3: "DT", 4: "AD", 5: "BT", 6: "MM", 7: "KB", 8: "CH" });
 });
 
 // ---------------------------------------------------------------------
@@ -374,7 +376,7 @@ t("loads the full season into an empty store", () => {
       teamsAdded: out.teamsAdded, playersAdded: out.playersAdded, staffAdded: out.staffAdded,
       fixturesAdded: out.fixturesAdded, resultsAdded: out.resultsAdded,
     },
-    { teamsAdded: 10, playersAdded: 141, staffAdded: 26, fixturesAdded: 35, resultsAdded: 6 },
+    { teamsAdded: 10, playersAdded: 141, staffAdded: 26, fixturesAdded: 35, resultsAdded: 8 },
   );
 });
 
@@ -465,12 +467,12 @@ t("played results keep official home/away orientation", () => {
   assert.equal(m5.winnerTeamId, teamId(store, "Bengaluru Torpedoes"));
 
   const done = store.db.matches.filter((m) => m.status === "completed");
-  assert.deepEqual(done.map((m) => m.matchNo), [1, 2, 3, 4, 5, 6]);
+  assert.deepEqual(done.map((m) => m.matchNo), [1, 2, 3, 4, 5, 6, 7, 8]);
   assert.ok(done.every((m) => m.published));
   const open = store.db.matches.filter((m) => m.status === "scheduled");
-  assert.equal(open.length, 29);
+  assert.equal(open.length, 27);
   assert.ok(open.every((m) => !m.published && m.winnerTeamId === null && m.setScores.length === 0));
-  assert.equal(out.resultsAdded, 6);
+  assert.equal(out.resultsAdded, 8);
 });
 
 t("teams and players are written before any match", () => {
@@ -488,7 +490,9 @@ t("results are written in order: set scores, then winner, then publish", () => {
   const store = fakeStore();
   loadPvl2026(store);
   const tail = store.calls.filter(([m]) => m !== "insert" && m !== "createMatch").map(([m]) => m);
-  assert.equal(tail.length, 18);
+  // Three writes per played result; which results are played is pinned above.
+  assert.equal(tail.length, 3 * PVL_2026_FIXTURES.filter((f) => f.sets).length);
+  assert.ok(tail.length > 0);
   for (let i = 0; i < tail.length; i += 3) {
     assert.deepEqual(tail.slice(i, i + 3), ["setSetScores", "completeMatch", "setPublished"]);
   }
