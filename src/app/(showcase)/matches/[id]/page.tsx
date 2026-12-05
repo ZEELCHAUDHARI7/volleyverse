@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { lines, teamTotals, topBy, topDefender } from "@/lib/metrics";
 import { plural } from "@/lib/format";
+import { closestSet, setsWon } from "@/lib/set-scores";
 import { byShirtNumber } from "@/lib/squad";
 import {
   Aurora,
@@ -83,6 +84,10 @@ export default function PublicMatchReport() {
           (p) => p.teamId === match.homeTeamId || p.teamId === match.awayTeamId,
         );
   const events = db.events.filter((e) => e.matchId === match.id);
+  // A match entered as a final score has set scores but no rallies. Every
+  // player, rally and team stat would read 0, N/A or "—", so the report shows
+  // the result itself instead and leaves those sections out.
+  const recorded = events.length > 0;
   // Every event carries its setNo, so a set stays inspectable after it banks.
   const inScope = (evs: typeof events) =>
     scope === "ALL" ? evs : evs.filter((e) => e.setNo === scope);
@@ -121,12 +126,9 @@ export default function PublicMatchReport() {
           analytics.result.winner === "home" ? homeTeam.id : awayTeam.id,
         )
       : null;
-  let homeSets = 0;
-  let awaySets = 0;
-  for (const s of match.setScores) {
-    if (s.homePoints > s.awayPoints) homeSets++;
-    else if (s.awayPoints > s.homePoints) awaySets++;
-  }
+  const { home: homeSets, away: awaySets } = setsWon(match.setScores);
+  const closest = closestSet(match.setScores);
+  const playedSets = match.setScores.filter((s) => s.homePoints + s.awayPoints > 0);
 
   // topBy/topDefender name nobody when nobody has the stat; say so plainly.
   const heroes = [
@@ -177,7 +179,7 @@ export default function PublicMatchReport() {
                   .map((s) => `${s.homePoints}–${s.awayPoints}`)
                   .join(" · ")}`}
             </p>
-            {match.setScores.length > 0 && (
+            {recorded && match.setScores.length > 0 && (
               <div className="mt-4">
                 <SetNavigator
                   sets={setEntries(match.setScores, null)}
@@ -199,26 +201,51 @@ export default function PublicMatchReport() {
                   Points played
                 </p>
               </div>
-              <div>
-                <p className="stat-display tnum text-6xl font-extrabold sm:text-7xl">
-                  {totals.spikeRate === null ? (
-                    "N/A"
-                  ) : (
-                    <CountUp value={Math.round(totals.spikeRate)} suffix="%" />
+              {recorded ? (
+                <>
+                  <div>
+                    <p className="stat-display tnum text-6xl font-extrabold sm:text-7xl">
+                      {totals.spikeRate === null ? (
+                        "N/A"
+                      ) : (
+                        <CountUp value={Math.round(totals.spikeRate)} suffix="%" />
+                      )}
+                    </p>
+                    <p className="mt-1 text-[10px] uppercase tracking-[0.2em] text-dim">
+                      Spike success
+                    </p>
+                  </div>
+                  <div>
+                    <p className="stat-display tnum text-6xl font-extrabold sm:text-7xl">
+                      <CountUp value={totals.blocks} />
+                    </p>
+                    <p className="mt-1 text-[10px] uppercase tracking-[0.2em] text-dim">
+                      Blocks
+                    </p>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div>
+                    <p className="stat-display tnum text-6xl font-extrabold sm:text-7xl">
+                      <CountUp value={playedSets.length} />
+                    </p>
+                    <p className="mt-1 text-[10px] uppercase tracking-[0.2em] text-dim">
+                      Sets played
+                    </p>
+                  </div>
+                  {closest && (
+                    <div>
+                      <p className="stat-display tnum text-6xl font-extrabold sm:text-7xl">
+                        {closest.homePoints}–{closest.awayPoints}
+                      </p>
+                      <p className="mt-1 text-[10px] uppercase tracking-[0.2em] text-dim">
+                        Closest set · Set {closest.setNo}
+                      </p>
+                    </div>
                   )}
-                </p>
-                <p className="mt-1 text-[10px] uppercase tracking-[0.2em] text-dim">
-                  Spike success
-                </p>
-              </div>
-              <div>
-                <p className="stat-display tnum text-6xl font-extrabold sm:text-7xl">
-                  <CountUp value={totals.blocks} />
-                </p>
-                <p className="mt-1 text-[10px] uppercase tracking-[0.2em] text-dim">
-                  Blocks
-                </p>
-              </div>
+                </>
+              )}
             </div>
           </Reveal>
         </div>
@@ -227,6 +254,7 @@ export default function PublicMatchReport() {
       <section className="mx-auto max-w-6xl space-y-8 px-4 py-14 md:px-8">
         {analytics && (
           <div className="flex flex-wrap justify-end gap-2">
+            {recorded && (
             <Button
               variant="ghost"
               onClick={() =>
@@ -237,6 +265,7 @@ export default function PublicMatchReport() {
             >
               ⬇ CSV
             </Button>
+            )}
             <Button variant="ghost" onClick={exportPdf}>
               🖨 PDF
             </Button>
@@ -246,6 +275,61 @@ export default function PublicMatchReport() {
           </div>
         )}
 
+        {!recorded && match.setScores.length > 0 && (
+          <Reveal>
+            <div className="card-premium overflow-hidden rounded-2xl">
+              <table className="w-full text-left">
+                <caption className="sr-only">Set-by-set result</caption>
+                <thead>
+                  <tr className="border-b border-line text-[10px] uppercase tracking-[0.2em] text-dim">
+                    <th scope="col" className="px-4 py-3 font-semibold sm:px-6">Team</th>
+                    {playedSets.map((s) => (
+                      <th key={s.setNo} scope="col" className="w-10 py-3 text-center font-semibold sm:w-14">
+                        S{s.setNo}
+                      </th>
+                    ))}
+                    <th scope="col" className="w-14 px-4 py-3 text-center font-semibold sm:w-20 sm:px-6">Sets</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(["home", "away"] as const).map((side) => {
+                    const teamId = side === "home" ? match.homeTeamId : match.awayTeamId;
+                    const won = side === "home" ? homeSets : awaySets;
+                    const lost = side === "home" ? awaySets : homeSets;
+                    return (
+                      <tr key={side} className="border-b border-line last:border-b-0">
+                        <th scope="row" className="px-4 py-4 sm:px-6">
+                          <span className={`stat-display text-base font-extrabold uppercase sm:text-xl ${won > lost ? "text-ink" : "text-dim"}`}>
+                            <span className="sm:hidden">{teamShort(teamId)}</span>
+                            <span className="hidden sm:inline">{teamName(teamId)}</span>
+                          </span>
+                        </th>
+                        {playedSets.map((s) => {
+                          const mine = side === "home" ? s.homePoints : s.awayPoints;
+                          const theirs = side === "home" ? s.awayPoints : s.homePoints;
+                          return (
+                            <td key={s.setNo} className={`tnum py-4 text-center text-sm sm:text-base ${mine > theirs ? "font-bold text-ink" : "text-dim"}`}>
+                              {mine}
+                            </td>
+                          );
+                        })}
+                        <td className={`stat-display tnum px-4 py-4 text-center text-2xl font-extrabold sm:px-6 sm:text-3xl ${won > lost ? "text-accent" : "text-dim"}`}>
+                          {won}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+              <p className="border-t border-line px-4 py-3 text-xs leading-relaxed text-dim sm:px-6">
+                Result only. This match was entered as a final score, so there are no player or rally
+                stats for it. Matches scored live courtside get the full report.
+              </p>
+            </div>
+          </Reveal>
+        )}
+
+        {recorded && (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           {heroes.map((h, i) => (
             <Reveal key={h.label} delay={i * 110} from="scale">
@@ -261,21 +345,26 @@ export default function PublicMatchReport() {
             </Reveal>
           ))}
         </div>
+        )}
 
         {analytics && names && homeTeam && awayTeam && (
           <>
-            <div>
-              <KpiGrid kpis={analytics.headline} />
-            </div>
+            {recorded && (
+              <div>
+                <KpiGrid kpis={analytics.headline} />
+              </div>
+            )}
 
             <div className="space-y-3">
-              <SectionHeading icon="🤖" title="AI Match Summary" hint="Auto-generated from the match data." trailing={<StatusChip tone="violet">Auto-generated</StatusChip>} />
+              <SectionHeading icon="📝" title="Match Summary" hint="Written automatically from the result and the recorded stats." trailing={<StatusChip tone="violet">Auto-generated</StatusChip>} />
               <Card>
                 <p className="text-[15px] leading-relaxed text-ink">{summary}</p>
               </Card>
-              <InsightCards insights={insights} />
+              {insights.length > 0 && <InsightCards insights={insights} />}
             </div>
 
+            {recorded && (
+            <>
             <div className="space-y-3">
               <SectionHeading icon="📈" title="Flow of the Match" />
               <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
@@ -296,9 +385,13 @@ export default function PublicMatchReport() {
               <SectionHeading icon="🏅" title="Top Performers" />
               <PerformerCards performers={analytics.performers} />
             </div>
+            </>
+            )}
           </>
         )}
 
+        {recorded && (
+        <>
         <div>
           <h2 className="stat-display text-lg font-bold uppercase tracking-wide">
             Spiker performance
@@ -344,9 +437,13 @@ export default function PublicMatchReport() {
             </div>
           </Reveal>
         </div>
+        </>
+        )}
 
         {analytics && homeTeam && awayTeam && (
           <>
+            {recorded && (
+            <>
             <div className="space-y-3">
               <SectionHeading icon="🏐" title="Team Statistics" hint="Full volleyball stat sheet, both sides." />
               <TeamStatSheet home={analytics.teamStats.home} away={analytics.teamStats.away} homeLabel={homeTeam.shortName} awayLabel={awayTeam.shortName} />
@@ -365,6 +462,8 @@ export default function PublicMatchReport() {
               <SectionHeading icon="📋" title="Box Score" />
               <BoxScoreTable table={analytics.boxScore} />
             </div>
+            </>
+            )}
 
             <div className="space-y-3">
               <SectionHeading icon="🕰️" title="Historical Context" />
