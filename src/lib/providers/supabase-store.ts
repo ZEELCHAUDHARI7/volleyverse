@@ -16,6 +16,7 @@ import type { Collection, DataProvider, SyncStatus } from "../repository";
 import { getSupabase } from "./supabase-client";
 import * as M from "./mappers";
 import { describeRejection } from "./write-errors";
+import { readAllRows } from "./read-all";
 
 type Row = Record<string, unknown>;
 
@@ -250,18 +251,22 @@ export function useSupabaseBackend(): DataProvider {
    *
    * Throwing pushes the decision up to callers that know what they already
    * have and can keep it.
+   *
+   * It also reads past PostgREST's per-request row cap (1000 by default).
+   * One select("*") was silently cut there, and stat events pass it after a
+   * handful of scored matches. A table that fits is still that one plain
+   * read; one that was cut short is read again in id order (read-all.ts).
    */
   const readTable = useCallback(
-    async (table: string): Promise<Row[]> => {
-      const { data, error } = await supabase!.from(table).select("*");
-      if (error) {
-        const code = (error as { code?: string }).code;
-        throw new Error(
-          `Could not read ${table}${code ? ` [${code}]` : ""}: ${error.message}`,
-        );
-      }
-      return (data ?? []) as Row[];
-    },
+    (table: string): Promise<Row[]> =>
+      readAllRows(table, (request) => {
+        if (!request.ordered) {
+          return supabase!.from(table).select("*", { count: "exact" });
+        }
+        let query = supabase!.from(table).select("*");
+        if (request.afterId !== null) query = query.gt("id", request.afterId);
+        return query.order("id", { ascending: true }).limit(request.limit);
+      }),
     [supabase],
   );
 
