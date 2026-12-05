@@ -179,4 +179,74 @@ t("a performer with one of something is named in the singular", () => {
   assert.equal(award("Best Blocker").unit, "block");
 });
 
+qa.suite("PVL Super Point and Super Serve in the match report");
+
+const final = (events) => {
+  const last = progression(events, HOME).at(-1);
+  return [last.home, last.away];
+};
+
+t("a Super Point the caller wins scores two for the caller", () => {
+  assert.deepEqual(final([ev(HOME, "SUPER_POINT"), ev(HOME, "SPIKE_POINT")]), [2, 0]);
+});
+
+t("a Super Point the caller loses scores two for the opponent", () => {
+  assert.deepEqual(final([ev(HOME, "SUPER_POINT"), ev(HOME, "SPIKE_ERR")]), [0, 2]);
+});
+
+t("the call is not a rally of its own", () => {
+  const outcomes = rallyOutcomes([ev(HOME, "SUPER_POINT"), ev(AWAY, "BLOCK_WIN")], HOME);
+  assert.equal(outcomes.length, 1);
+  assert.equal(outcomes[0].points, 2);
+  assert.equal(outcomes[0].superPoint, "home");
+});
+
+t("a call covers only the next rally", () => {
+  assert.deepEqual(
+    final([ev(HOME, "SUPER_POINT"), ev(HOME, "SPIKE_POINT"), ev(HOME, "SPIKE_POINT")]),
+    [3, 0],
+  );
+});
+
+t("a call left unplayed at the end of a set does not carry into the next", () => {
+  assert.deepEqual(final([ev(HOME, "SUPER_POINT", 1), ev(HOME, "SPIKE_POINT", 2)]), [1, 0]);
+});
+
+t("a Super Serve scores two for the server", () => {
+  assert.deepEqual(final([ev(AWAY, "SERVE_SUPER")]), [0, 2]);
+});
+
+t("a Super Serve on the other side's Super Point is two, not four", () => {
+  assert.deepEqual(final([ev(AWAY, "SUPER_POINT"), ev(HOME, "SERVE_SUPER")]), [2, 0]);
+});
+
+t("plain rallies are worth one", () => {
+  assert.equal(rallyOutcomes([ev(HOME, "SPIKE_POINT")], HOME)[0].points, 1);
+});
+
+t("the score chart names the Super Point and the Super Serve", () => {
+  const prog = progression([ev(HOME, "SUPER_POINT"), ev(HOME, "SPIKE_POINT"), ev(AWAY, "SERVE_SUPER")], HOME);
+  assert.equal(prog[0].label, "Super Point · Spike · home");
+  assert.equal(prog[1].label, "Super Serve · away");
+});
+
+t("a Super Serve counts as an ace in every ace figure", () => {
+  const events = [ev(HOME, "SERVE_SUPER"), ev(HOME, "SERVE_ACE"), ev(HOME, "SERVE_IN")];
+  const a = analyze({ status: "live" }, events);
+  assert.deepEqual(
+    [a.comparison.find((r) => r.key === "aces").home],
+    [2],
+  );
+  const pie = a.distributions.find((d) => d.key === "serve-outcomes");
+  assert.equal(pie.data.find((x) => x.key === "ace").value, 2);
+  assert.equal(sideTotals(events, HOME).aces, 2);
+});
+
+t("a Super Point call is no player's statistic", () => {
+  // Named on the roster, so playerLine really meets the call.
+  const a = analyze({ status: "live" }, [{ ...ev(HOME, "SUPER_POINT"), playerId: "h1" }]);
+  assert.ok(a, "the report builds with a call in the events");
+  assert.equal(sideTotals([ev(HOME, "SUPER_POINT")], HOME).errors, 0);
+});
+
 qa.finish();

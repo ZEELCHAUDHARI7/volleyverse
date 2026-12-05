@@ -17,6 +17,8 @@ export interface LiveScoreboard {
   usLineup: Lineup;
   oppLineup: Lineup;
   rally: { serving: Side };
+  /** PVL: the side whose Super Point stands on the rally in progress. */
+  superCall?: { side: Side } | null;
 }
 
 /**

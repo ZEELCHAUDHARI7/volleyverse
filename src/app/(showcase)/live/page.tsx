@@ -1,6 +1,7 @@
 "use client";
 
 import { kickoffISO, pickNextFixture } from "@/lib/live-score";
+import { SET_TARGET } from "@/lib/rally";
 import { lines, sideTotals, topBy } from "@/lib/metrics";
 import { useStore } from "@/lib/store";
 import {
@@ -128,7 +129,6 @@ export default function LiveMatchCentre() {
   const mvp = topBy(lines(db.players, events), "contribution");
   const mvpPlayer = mvp && mvp.contribution > 0 ? db.players.find((p) => p.id === mvp.playerId) : undefined;
   const setScores = state.setScores ?? [];
-  const deciding = state.set === match.totalSets;
 
   return (
     <div className="mx-auto max-w-7xl px-4 pb-24 pt-32 md:px-8">
@@ -137,7 +137,9 @@ export default function LiveMatchCentre() {
         <span className="live-ring inline-block h-2 w-2 rounded-full bg-err" />
         <p className="data-type text-[11px] font-bold uppercase tracking-[0.4em] text-err">Live</p>
         <p className="data-type text-[11px] uppercase tracking-[0.25em] text-dim">
-          Set {state.set} · {deciding ? "to 15" : "to 25"}
+          {/* The courtside scorer every console link opens plays every set to
+              15 under PVL rules (pvl-rules.ts); the 25-point tracker is parked. */}
+          Set {state.set} · to {SET_TARGET}
           {venue ? ` · ${venue.name}` : ""}
           {elapsed !== null ? ` · ${elapsed}′` : ""}
         </p>
