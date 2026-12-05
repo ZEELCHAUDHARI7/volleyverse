@@ -4,7 +4,7 @@
  */
 import assert from "node:assert/strict";
 import { createRunner } from "./console-ui.mjs";
-import { formatScore, plural, pluralWord } from "./format.ts";
+import { formatScore, plural, pluralWord, seasonLabel } from "./format.ts";
 
 const qa = createRunner({
   title: "VOLLEYTICS QA AGENT",
@@ -45,6 +45,25 @@ t("a whole score shows no decimals", () => {
 t("a half point is shown rather than rounded away", () => {
   // Floor Defenders showed 3.5 as 4, so the row did not add up.
   assert.equal(formatScore(3.5), "3.5");
+});
+
+qa.suite("Season names");
+
+t("a bare season name gets the word Season", () => {
+  assert.equal(seasonLabel("2026"), "Season 2026");
+  assert.equal(seasonLabel("2025–26"), "Season 2025–26");
+});
+
+t("a name that already says Season is not doubled", () => {
+  // The PVL Season 5 load names its season "Season 5"; the homepage hero
+  // read "Season Season 5".
+  assert.equal(seasonLabel("Season 5"), "Season 5");
+  assert.equal(seasonLabel("season 5"), "season 5");
+  assert.equal(seasonLabel("  Season 5 "), "Season 5");
+});
+
+t("a word that only starts with 'season' still gets the prefix", () => {
+  assert.equal(seasonLabel("Seasonal Cup"), "Season Seasonal Cup");
 });
 
 qa.finish();
