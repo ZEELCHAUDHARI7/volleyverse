@@ -14,6 +14,7 @@ import {
   pvlSetOver,
   canEndSetEarly,
 } from "./pvl-rules.ts";
+import { setScoreProblems } from "./set-scores.ts";
 
 const qa = createRunner({
   title: "VOLLEYTICS QA AGENT",
@@ -124,6 +125,31 @@ t("offered when the leader has 15 or more and leads", () => {
 t("not offered on a level score or before 15", () => {
   assert.equal(canEndSetEarly(20, 20), false);
   assert.equal(canEndSetEarly(14, 12), false);
+});
+
+qa.suite("The scorer and the review page agree");
+
+t("every set the scorer can end, the review page accepts", () => {
+  // Walk every score a set to 15 can pass through, with rallies worth one or
+  // two to either side (a lost Super Point hands the other side two at any
+  // score), stopping where the scorer ends the set. Deuces are followed up to
+  // 24: from 25 up the review page judges a set by the 25-point rule.
+  const seen = new Set();
+  const finals = [];
+  const walk = (us, opp, deuce) => {
+    const key = `${us}-${opp}-${deuce}`;
+    if (seen.has(key) || Math.max(us, opp) > 24) return;
+    seen.add(key);
+    const d = deuce || (us === 14 && opp === 14);
+    if (pvlSetOver(us, opp, d)) return void finals.push([us, opp]);
+    if (canEndSetEarly(us, opp)) finals.push([us, opp]); // the referee's close
+    for (const [a, b] of [[1, 0], [0, 1], [2, 0], [0, 2]]) walk(us + a, opp + b, d);
+  };
+  walk(0, 0, false);
+  assert.ok(finals.length > 20, `walked ${finals.length} endings`);
+  for (const [us, opp] of finals) {
+    assert.deepEqual(setScoreProblems([{ setNo: 1, homePoints: us, awayPoints: opp }], 3), [], `${us}-${opp}`);
+  }
 });
 
 qa.finish();
