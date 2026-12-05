@@ -197,7 +197,7 @@ export default function MatchAnalyticsPage() {
 
       {/* AI summary + insights */}
       <section className="space-y-3">
-        <SectionHeading icon="🤖" title="AI Match Summary" hint="Auto-generated from the match data." trailing={<StatusChip tone="violet">Auto-generated</StatusChip>} />
+        <SectionHeading icon="📝" title="Match Summary" hint="Written automatically from the result and the recorded stats." trailing={<StatusChip tone="violet">Auto-generated</StatusChip>} />
         <Card>
           <p className="text-[15px] leading-relaxed text-ink">{summary}</p>
         </Card>

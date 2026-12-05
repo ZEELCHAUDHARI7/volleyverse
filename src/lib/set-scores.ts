@@ -63,3 +63,25 @@ export function setScoreProblems(sets: MatchSet[], totalSets: number): string[] 
   }
   return problems;
 }
+
+/** Sets each side won. A level set (an unplayed 0–0) counts for nobody. */
+export function setsWon(sets: MatchSet[]): { home: number; away: number } {
+  let home = 0;
+  let away = 0;
+  for (const s of sets) {
+    if (s.homePoints > s.awayPoints) home++;
+    else if (s.awayPoints > s.homePoints) away++;
+  }
+  return { home, away };
+}
+
+/** The decided set with the smallest winning margin (the earliest on a tie), or null. */
+export function closestSet(sets: MatchSet[]): MatchSet | null {
+  let best: MatchSet | null = null;
+  for (const s of sets) {
+    const margin = Math.abs(s.homePoints - s.awayPoints);
+    if (margin === 0) continue;
+    if (!best || margin < Math.abs(best.homePoints - best.awayPoints)) best = s;
+  }
+  return best;
+}

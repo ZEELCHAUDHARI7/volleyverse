@@ -62,9 +62,12 @@ export function generateSummary(a: MatchAnalytics, names: Names): string {
   const winnerLine = result.winner === "home" ? a.teamStats.home : a.teamStats.away;
   const loserLine = result.winner === "home" ? a.teamStats.away : a.teamStats.home;
 
+  // The winner's sets first: "beat ... 3–1", never the home-first "1–3".
+  const winnerSets = result.winner === "home" ? result.homeSetsWon : result.awaySetsWon;
+  const loserSets = result.winner === "home" ? result.awaySetsWon : result.homeSetsWon;
   const parts: string[] = [];
   parts.push(
-    `${winnerName} beat ${loserName} ${result.scoreline} ${marginPhrase(
+    `${winnerName} beat ${loserName} ${winnerSets}–${loserSets} ${marginPhrase(
       result.homeSetsWon,
       result.awaySetsWon,
     )}.`,
@@ -171,7 +174,9 @@ export function generateInsights(a: MatchAnalytics, names: Names): Insight[] {
     });
   }
 
-  if (insights.length === 0) {
+  // "Closely matched across the core metrics" is a claim about recorded
+  // play. A result entered as a final score has none, so it gets no insight.
+  if (insights.length === 0 && a.progression.length > 0) {
     insights.push({
       icon: "📊",
       title: "An even contest",

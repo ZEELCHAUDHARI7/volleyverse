@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { createRunner } from "../console-ui.mjs";
 import { biggestRun, progression, rallyOutcomes, volleyballModule } from "./volleyball.ts";
 import { statText } from "./framework.ts";
-import { generateSummary } from "./narrative.ts";
+import { generateInsights, generateSummary } from "./narrative.ts";
 import { sideTotals } from "../metrics.ts";
 
 const qa = createRunner({
@@ -247,6 +247,40 @@ t("a Super Point call is no player's statistic", () => {
   const a = analyze({ status: "live" }, [{ ...ev(HOME, "SUPER_POINT"), playerId: "h1" }]);
   assert.ok(a, "the report builds with a call in the events");
   assert.equal(sideTotals([ev(HOME, "SUPER_POINT")], HOME).errors, 0);
+});
+
+// =====================================================================
+qa.suite("The write-up says only what the match shows");
+
+// PVL Season 5, match 8: Telugu Black Hawks (home) lost to Kochi Blue
+// Spikers 1–3, entered as a final score with no rallies recorded.
+const awayWin = () =>
+  analyze({
+    status: "completed",
+    winnerTeamId: AWAY,
+    setScores: [set(1, 21, 19), set(2, 15, 17), set(3, 10, 15), set(4, 12, 15)],
+  });
+
+t("an away win gives the winner's sets first", () => {
+  // Report: "Kochi Blue Spikers beat Telugu Black Hawks 1–3".
+  assert.match(generateSummary(awayWin(), names), /^Away Aces beat Home Hawks 3–1 /);
+});
+
+t("a home win still reads winner's sets first", () => {
+  const a = analyze({ status: "completed", winnerTeamId: HOME, setScores: [set(1, 15, 10), set(2, 13, 15), set(3, 15, 9), set(4, 15, 12)] });
+  assert.match(generateSummary(a, names), /^Home Hawks beat Away Aces 3–1 /);
+});
+
+t("a result with no rallies recorded gets no tactical insights", () => {
+  // Report: "An even contest ... the charts below show where the small
+  // margins fell", over empty charts.
+  assert.deepEqual(generateInsights(awayWin(), names), []);
+});
+
+t("a scored match where nothing stood out is still called even", () => {
+  const events = [ev(HOME, "SPIKE_POINT"), ev(AWAY, "SPIKE_POINT")];
+  const a = analyze({ status: "completed", winnerTeamId: HOME, setScores: [set(1, 15, 13)] }, events);
+  assert.deepEqual(generateInsights(a, names).map((i) => i.title), ["An even contest"]);
 });
 
 qa.finish();
