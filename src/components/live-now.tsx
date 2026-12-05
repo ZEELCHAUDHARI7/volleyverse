@@ -27,7 +27,7 @@ export function LiveNow() {
   return (
     <section className="relative overflow-hidden border-b border-line bg-raise">
       <div className="court-floor" aria-hidden />
-      <div className="relative mx-auto max-w-7xl px-4 py-16 md:px-8">
+      <div className="relative mx-auto max-w-6xl px-4 py-16 md:px-8">
         {/* broadcast strip header */}
         <div className="flex flex-wrap items-center gap-3">
           <span className="live-ring inline-block h-2 w-2 rounded-full bg-err" />

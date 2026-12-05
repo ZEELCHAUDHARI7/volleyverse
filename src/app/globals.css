@@ -807,3 +807,54 @@ a.card-premium:hover,
 .auth-check:hover:not(:checked) {
   border-color: color-mix(in srgb, var(--brand-accent) 45%, transparent);
 }
+
+/* ---------- Home page (/) ---------- */
+/* Shade over the hero photo: dark at the foot where the text sits, and on
+   the left from md up, so white type always reads on a bright photo. */
+.hero-photo-shade {
+  background:
+    linear-gradient(to top, var(--brand-bg) 0%, rgba(3, 5, 9, 0.75) 30%, rgba(3, 5, 9, 0.15) 65%, rgba(3, 5, 9, 0.55) 100%);
+}
+@media (min-width: 768px) {
+  .hero-photo-shade {
+    background:
+      linear-gradient(to top, var(--brand-bg) 0%, rgba(3, 5, 9, 0) 35%),
+      linear-gradient(to right, rgba(3, 5, 9, 0.92) 0%, rgba(3, 5, 9, 0.7) 40%, rgba(3, 5, 9, 0.15) 75%, rgba(3, 5, 9, 0.35) 100%);
+  }
+}
+/* The photo band behind the season numbers. */
+.band-shade {
+  background:
+    linear-gradient(to right, rgba(3, 5, 9, 0.9) 0%, rgba(3, 5, 9, 0.6) 55%, rgba(3, 5, 9, 0.35) 100%),
+    linear-gradient(to top, rgba(3, 5, 9, 0.6), rgba(3, 5, 9, 0) 50%);
+}
+/* Frosted card that sits on a photo: the hero's match card, the number tiles. */
+.hero-card {
+  background: rgba(10, 16, 31, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 24px 60px -24px rgba(0, 0, 0, 0.8);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+/* The hero's one entrance: a short rise, no blur, nothing hidden for long. */
+.hero-rise {
+  animation: hero-rise 520ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+.hero-rise--late {
+  animation-delay: 120ms;
+}
+@keyframes hero-rise {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hero-rise {
+    animation: none;
+  }
+}

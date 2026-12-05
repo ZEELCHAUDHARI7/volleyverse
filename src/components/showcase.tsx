@@ -93,7 +93,8 @@ export function Marquee({ items }: { items: string[] }) {
   );
 }
 
-// ---- Scroll reveal (direction + blur aware) ----
+// ---- Scroll reveal: a short fade and rise. No blur: text must be readable
+//      the moment it is on screen, including in a screenshot. ----
 export function Reveal({
   children,
   delay = 0,
@@ -122,7 +123,7 @@ export function Reveal({
           io.disconnect();
         }
       },
-      { threshold: 0.15 },
+      { threshold: 0.1 },
     );
     io.observe(el);
     return () => io.disconnect();
@@ -130,12 +131,12 @@ export function Reveal({
 
   const hiddenTransform =
     from === "left"
-      ? "translateX(-28px)"
+      ? "translateX(-16px)"
       : from === "right"
-        ? "translateX(28px)"
+        ? "translateX(16px)"
         : from === "scale"
-          ? "scale(0.94)"
-          : "translateY(22px)";
+          ? "scale(0.97)"
+          : "translateY(14px)";
 
   return (
     <div
@@ -144,8 +145,7 @@ export function Reveal({
       style={{
         opacity: shown ? 1 : 0,
         transform: shown ? "none" : hiddenTransform,
-        filter: shown ? "blur(0)" : "blur(6px)",
-        transition: `opacity 700ms cubic-bezier(0.21,1,0.32,1) ${delay}ms, transform 700ms cubic-bezier(0.21,1,0.32,1) ${delay}ms, filter 700ms ease ${delay}ms`,
+        transition: `opacity 450ms cubic-bezier(0.21,1,0.32,1) ${delay}ms, transform 450ms cubic-bezier(0.21,1,0.32,1) ${delay}ms`,
       }}
     >
       {children}
