@@ -35,7 +35,6 @@ import {
   rotate,
   serverId,
   servingFromToss,
-  setPointReached,
   setupForSet,
   withSetSetup,
 } from "@/lib/rally";
@@ -68,6 +67,14 @@ import {
 } from "@/lib/substitution";
 import { SubControl } from "@/components/sub-sheet";
 import { pushLiveState } from "@/lib/providers/live-state";
+import {
+  canEndSetEarly,
+  deuceReached,
+  pvlSetOver,
+  rallyPoints,
+  superPointBlocked,
+  superPointUsed,
+} from "@/lib/pvl-rules";
 import {
   type SetScope,
   SetNavigator,
@@ -108,7 +115,19 @@ interface Snapshot {
   subs?: SubCount;
   /** Substitutions made between the rally before and this one; already on this court. */
   subsBefore?: SubRecord[];
+  /**
+   * The Super Point called on this rally. Its marker event is not in
+   * `eventIds`: rewinding the rally keeps the call and reopens the rally
+   * with it still standing.
+   */
+  superCall?: SuperCall | null;
   eventIds: string[];
+}
+
+/** A PVL Super Point called on the rally in progress, and the marker event that records it. */
+interface SuperCall {
+  side: Side;
+  eventId: string;
 }
 
 interface FreeMatchState {
@@ -141,6 +160,10 @@ interface FreeMatchState {
   current: string[];
   /** Completed rallies this set, newest last — rally-level undo. */
   history: Snapshot[];
+  /** PVL: the Super Point called on the rally in progress, if any. */
+  superCall?: SuperCall | null;
+  /** The referee closed the set on the current score (a deuce won one clear). */
+  refereeEnded?: boolean;
 }
 
 function initialState(us: TeamSetup, opp: TeamSetup, toss: Toss): FreeMatchState {
@@ -162,6 +185,8 @@ function initialState(us: TeamSetup, opp: TeamSetup, toss: Toss): FreeMatchState
     rally: openRally(servingFromToss(toss)),
     current: [],
     history: [],
+    superCall: null,
+    refereeEnded: false,
   };
 }
 
@@ -184,6 +209,10 @@ function hydrate(s: FreeMatchState): FreeMatchState {
     // collector behind a rotation screen for a set already in progress.
     setSetups: s.setSetups ?? {},
     awaitingSetStart: s.awaitingSetStart === true,
+    // Saved before Super Point existed: no call stands, and no set was
+    // closed by the referee.
+    superCall: s.superCall ?? null,
+    refereeEnded: s.refereeEnded === true,
   };
 }
 
@@ -273,6 +302,7 @@ const LOSE_KINDS: { kind: TapKind; glyph: string; label: string; hint: string }[
  */
 const EVENT_WORD: Partial<Record<EventType, string>> = {
   SERVE_ACE: "Ace",
+  SERVE_SUPER: "Super Serve",
   SERVE_IN: "Serve in",
   SERVE_ERR: "Service error",
   SPIKE_POINT: "Spike",
@@ -585,7 +615,25 @@ export default function FreeRallyTracker() {
   const teamIdFor = (side: Side) => (side === "US" ? homeTeam.id : awayTeam.id);
   // A won set takes no more input until it is banked: the court locks and the
   // recorders refuse. Undo and the set-complete panel stay live.
-  const setOver = setPointReached(state.usScore, state.oppScore, SET_TARGET);
+  //
+  // PVL rules (pvl-rules.ts): first to 15, and a two-point lead only once the
+  // set has stood level at 14-14 — which the scores the set passed through
+  // tell: each snapshot holds the score before its rally. The referee can also
+  // close a deuce one clear ("End set here").
+  const deuce = deuceReached(
+    [
+      ...state.history.map((h) => ({ us: h.usScore, opp: h.oppScore })),
+      { us: state.usScore, opp: state.oppScore },
+    ],
+    SET_TARGET,
+  );
+  const setOver =
+    pvlSetOver(state.usScore, state.oppScore, deuce, SET_TARGET) || state.refereeEnded === true;
+  const canUndo =
+    state.current.length > 0 ||
+    state.history.length > 0 ||
+    Boolean(state.superCall) ||
+    state.refereeEnded === true;
   const currentServerId = serverId(
     state.rally.serving === "US" ? state.usLineup : state.oppLineup,
   );
@@ -608,12 +656,17 @@ export default function FreeRallyTracker() {
     return r.state;
   };
 
-  /** Apply a point: score, serve, rotation — all from resolvePoint. */
+  /**
+   * Apply a point: score, serve, rotation — all from resolvePoint. The rally
+   * is worth two on a Super Point or a Super Serve (rallyPoints), never four.
+   */
   const applyPoint = (
     s: FreeMatchState,
     winner: Side,
     eventIds: string[],
+    endEvent: EventType,
   ): FreeMatchState => {
+    const points = rallyPoints(endEvent, Boolean(s.superCall));
     const snapshot: Snapshot = {
       usScore: s.usScore,
       oppScore: s.oppScore,
@@ -624,6 +677,7 @@ export default function FreeRallyTracker() {
       oppLibero: s.oppLibero,
       subs: s.subs,
       subsBefore: s.pendingSubs,
+      superCall: s.superCall ?? null,
       eventIds,
     };
     const { nextServing, rotateWinner } = resolvePoint(s.rally.serving, winner);
@@ -634,15 +688,57 @@ export default function FreeRallyTracker() {
     // lands exactly where the rotation puts them.
     return syncLiberos({
       ...s,
-      usScore: winner === "US" ? s.usScore + 1 : s.usScore,
-      oppScore: winner === "OPP" ? s.oppScore + 1 : s.oppScore,
+      usScore: winner === "US" ? s.usScore + points : s.usScore,
+      oppScore: winner === "OPP" ? s.oppScore + points : s.oppScore,
       usLineup,
       oppLineup,
       rally: openRally(nextServing),
       current: [],
       history: [...s.history, snapshot],
       pendingSubs: [],
+      superCall: null,
     });
+  };
+
+  /** Why `side` cannot call a Super Point now, or null when it can. */
+  const superPointCheck = (side: Side) =>
+    superPointBlocked({
+      score: side === "US" ? state.usScore : state.oppScore,
+      used: superPointUsed(events, match.id, teamIdFor(side), state.set),
+      rallyStarted: state.current.length > 0,
+      called: Boolean(state.superCall),
+      setOver,
+    });
+
+  /**
+   * A Super Point called, or withdrawn. The call is a marker event for the
+   * calling team: the next rally of the set is worth two to whoever wins it.
+   * Every event row needs a player, so it names the caller's P1; no player
+   * statistic reads it. Tapping the called side again before the serve takes
+   * the call back.
+   */
+  const onSuperPoint = (side: Side) => {
+    if (state.superCall) {
+      if (state.superCall.side !== side || state.current.length > 0) return;
+      store.removeEvent(state.superCall.eventId);
+      persist({ ...state, superCall: null });
+      setLastAction(null);
+      return;
+    }
+    if (superPointCheck(side) !== null) return;
+    const caller = serverId(side === "US" ? state.usLineup : state.oppLineup);
+    const call = store.addEvent(match.id, teamIdFor(side), caller, state.set, "SUPER_POINT");
+    persist({ ...state, superCall: { side, eventId: call.id } });
+    setLastAction(`Super Point · ${(side === "US" ? homeTeam : awayTeam).name}`);
+    disarm();
+  };
+
+  /** The referee closed the set on this score. Undo reopens it. */
+  const onEndSetHere = () => {
+    if (setOver || !canEndSetEarly(state.usScore, state.oppScore, SET_TARGET)) return;
+    persist({ ...state, refereeEnded: true });
+    setLastAction(null);
+    disarm();
   };
 
   /** A coach substitution: the incoming player takes the exact slot. */
@@ -757,11 +853,14 @@ export default function FreeRallyTracker() {
 
     persist(
       res.pointTo
-        ? applyPoint(state, res.pointTo, ids)
+        ? applyPoint(state, res.pointTo, ids, res.event)
         : { ...state, rally: closeServe(state.rally), current: ids },
     );
+    const worth = res.pointTo ? rallyPoints(res.event, Boolean(state.superCall)) : 1;
     setLastAction(
-      `${EVENT_WORD[res.event] ?? "Logged"} · ${player.fullName.split(" ")[0]}`,
+      `${EVENT_WORD[res.event] ?? "Logged"} · ${player.fullName.split(" ")[0]}${
+        worth === 2 ? " · +2" : ""
+      }`,
     );
     disarm();
   };
@@ -848,9 +947,11 @@ export default function FreeRallyTracker() {
     const { player, side } = armed;
     const res = resolveFault(side, kind);
     const e = store.addEvent(match.id, teamIdFor(side), player.id, state.set, res.event);
-    persist(applyPoint(state, res.pointTo, [...state.current, e.id]));
+    persist(applyPoint(state, res.pointTo, [...state.current, e.id], res.event));
     setLastAction(
-      `${FAULTS.find((f) => f.kind === kind)?.label ?? "Fault"} · ${player.fullName.split(" ")[0]}`,
+      `${FAULTS.find((f) => f.kind === kind)?.label ?? "Fault"} · ${player.fullName.split(" ")[0]}${
+        state.superCall ? " · +2" : ""
+      }`,
     );
     disarm();
   };
@@ -860,6 +961,13 @@ export default function FreeRallyTracker() {
     // The bar describes one specific event. Once anything is rolled back it is
     // describing something that may no longer be the last thing that happened.
     setLastAction(null);
+    // Newest first: the referee's close, then the rally's taps, then the
+    // Super Point call made before them, then the last whole rally.
+    if (state.refereeEnded) {
+      persist({ ...state, refereeEnded: false });
+      disarm();
+      return;
+    }
     if (state.current.length > 0) {
       const ids = [...state.current];
       const last = ids.pop()!;
@@ -869,6 +977,12 @@ export default function FreeRallyTracker() {
         current: ids,
         rally: ids.length === 0 ? openRally(state.rally.serving) : state.rally,
       });
+      disarm();
+      return;
+    }
+    if (state.superCall) {
+      store.removeEvent(state.superCall.eventId);
+      persist({ ...state, superCall: null });
       disarm();
       return;
     }
@@ -893,6 +1007,8 @@ export default function FreeRallyTracker() {
         rally: openRally(prev.serving),
         current: [],
         history: state.history.slice(0, -1),
+        // The call stands again: its marker event was never in eventIds.
+        superCall: prev.superCall ?? null,
       },
       liberoIds,
       state.pendingSubs,
@@ -970,6 +1086,8 @@ export default function FreeRallyTracker() {
         current: [],
         history: [],
         pendingSubs: [],
+        superCall: null,
+        refereeEnded: false,
       },
       // The carried rotation's liberos, not the match's: sync must not reach
       // for a libero the incoming set no longer designates.
@@ -1100,6 +1218,42 @@ export default function FreeRallyTracker() {
     );
   }
 
+  /**
+   * The Super Point button under each score. Lit while this side's call
+   * stands (tap again before the serve to withdraw it); greyed, with the
+   * reason on hover, when the rules do not allow a call.
+   */
+  const superPointButton = (side: Side) => {
+    const mine = state.superCall?.side === side;
+    const blocked = mine ? null : superPointCheck(side);
+    const used = !mine && superPointUsed(events, match.id, teamIdFor(side), state.set);
+    return (
+      <button
+        type="button"
+        onClick={() => onSuperPoint(side)}
+        disabled={mine ? state.current.length > 0 : blocked !== null}
+        title={
+          mine
+            ? state.current.length > 0
+              ? "Called: this rally is worth 2"
+              : "Called: tap again to withdraw it before the serve"
+            : (blocked ?? "Call a Super Point: the next rally is worth 2 to whoever wins it")
+        }
+        aria-pressed={mine}
+        className={`mt-1 inline-flex min-h-9 items-center gap-1 rounded-full border px-3 text-[10px] font-bold uppercase tracking-wider transition-colors duration-200 ${
+          mine
+            ? "border-accent bg-accent text-accent-ink"
+            : blocked
+              ? "cursor-not-allowed border-line text-dim opacity-50"
+              : "border-accent/50 text-accent hover:bg-accent/10"
+        }`}
+      >
+        <span aria-hidden>⚡</span>
+        {mine ? "Super Point on" : used ? "Super Point used" : "Super Point"}
+      </button>
+    );
+  };
+
   return (
     <div className="mx-auto max-w-3xl space-y-4 px-4 pb-24 pt-4">
       <header className="card-premium rounded-2xl p-4">
@@ -1111,6 +1265,7 @@ export default function FreeRallyTracker() {
             <p className="stat-display tnum text-4xl font-extrabold text-accent">
               {state.usScore}
             </p>
+            {superPointButton("US")}
           </div>
           <div className="text-center">
             <p className="text-[11px] uppercase tracking-[0.25em] text-dim">
@@ -1128,8 +1283,21 @@ export default function FreeRallyTracker() {
             <p className="stat-display tnum text-4xl font-extrabold text-azure">
               {state.oppScore}
             </p>
+            {superPointButton("OPP")}
           </div>
         </div>
+        {state.superCall && !setOver && (
+          <p
+            role="status"
+            className="mt-3 rounded-xl border border-accent/50 bg-accent/10 px-3 py-2 text-center text-xs font-bold uppercase tracking-wider text-accent"
+          >
+            ⚡ Super Point · {(state.superCall.side === "US" ? homeTeam : awayTeam).name}
+            <span className="font-normal normal-case tracking-normal text-dim">
+              {" "}
+              · this rally is worth 2 to whoever wins it
+            </span>
+          </p>
+        )}
         {/* Every set of the match, banked ones included — tap one to read the
             stats below for that set alone. A finished set never leaves the
             screen again. */}
@@ -1151,10 +1319,19 @@ export default function FreeRallyTracker() {
           <Button
             variant="ghost"
             onClick={onUndo}
-            disabled={state.current.length === 0 && state.history.length === 0}
+            disabled={!canUndo}
           >
             ↶ Undo
           </Button>
+          {!setOver &&
+            state.current.length === 0 &&
+            canEndSetEarly(state.usScore, state.oppScore, SET_TARGET) && (
+              <span title="The referee closed the set on this score (a deuce won one clear, like 21–20). Undo reopens it.">
+                <Button variant="ghost" onClick={onEndSetHere}>
+                  End set here
+                </Button>
+              </span>
+            )}
           <Button variant="ghost" onClick={() => setEnding(true)}>
             End match
           </Button>
@@ -1183,7 +1360,7 @@ export default function FreeRallyTracker() {
               <Button
                 variant="ghost"
                 onClick={onUndo}
-                disabled={state.current.length === 0 && state.history.length === 0}
+                disabled={!canUndo}
               >
                 ↶ Undo
               </Button>
@@ -1288,7 +1465,7 @@ export default function FreeRallyTracker() {
           <Button
             variant="ghost"
             onClick={onUndo}
-            disabled={state.current.length === 0 && state.history.length === 0}
+            disabled={!canUndo}
           >
             ↶ Undo
           </Button>
@@ -1408,6 +1585,22 @@ export default function FreeRallyTracker() {
                   </button>
                 ))}
               </div>
+
+              {/* PVL: an ace nobody touched is worth two. Only here, never on
+                  a flick, so an ordinary ace costs no extra tap. */}
+              {armedIsServe && (
+                <button
+                  type="button"
+                  onClick={() => logTap("WIN", "SUPER_SERVE")}
+                  className="mt-2 flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl border border-accent/50 bg-accent/10 px-3 text-accent transition-all duration-200 hover:border-accent"
+                >
+                  <span className="text-lg leading-none" aria-hidden>
+                    ⚡
+                  </span>
+                  <span className="text-[11px] font-bold uppercase tracking-wider">Super Serve</span>
+                  <span className="text-[10px] opacity-70">untouched ace · 2 points</span>
+                </button>
+              )}
 
               {faulting ? (
                 <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">

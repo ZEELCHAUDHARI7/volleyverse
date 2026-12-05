@@ -210,7 +210,10 @@ export function LiveCourt({
     <div className="card-premium rounded-3xl p-4">
       <p className="data-type mb-2 flex items-center justify-between text-[9px] font-bold uppercase tracking-[0.3em] text-dim">
         <span>{awayTeam?.name ?? "Away"}</span>
-        {state.rally.serving === "OPP" && <span className="text-accent">serving</span>}
+        <span className="flex items-center gap-2">
+          {state.superCall?.side === "OPP" && <span className="text-accent">⚡ super point</span>}
+          {state.rally.serving === "OPP" && <span className="text-accent">serving</span>}
+        </span>
       </p>
       <div className="space-y-1.5">{rows(state.oppLineup, OPP_ROWS, "OPP")}</div>
       <div className="relative my-3 flex items-center" aria-hidden>
@@ -223,7 +226,10 @@ export function LiveCourt({
       <div className="space-y-1.5">{rows(state.usLineup, US_ROWS, "US")}</div>
       <p className="data-type mt-2 flex items-center justify-between text-[9px] font-bold uppercase tracking-[0.3em] text-dim">
         <span>{homeTeam?.name ?? "Home"}</span>
-        {state.rally.serving === "US" && <span className="text-accent">serving</span>}
+        <span className="flex items-center gap-2">
+          {state.superCall?.side === "US" && <span className="text-accent">⚡ super point</span>}
+          {state.rally.serving === "US" && <span className="text-accent">serving</span>}
+        </span>
       </p>
     </div>
   );
