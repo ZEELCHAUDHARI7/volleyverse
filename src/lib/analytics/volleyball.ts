@@ -8,6 +8,7 @@ import type {
 import { defenceBreakdown, defensiveScore, lines, type PlayerLine } from "../metrics.ts";
 import { plural, pluralWord } from "../format.ts";
 import { decidedWinner, hasRecordedPlay, setTally } from "./general.ts";
+import { rallyPoints } from "../pvl-rules.ts";
 import {
   registerSport,
   type ComparisonMetric,
@@ -48,6 +49,7 @@ const WIN_EVENTS = new Set<EventType>([
   "SPIKE_POINT",
   "SPIKE_TOOL",
   "SERVE_ACE",
+  "SERVE_SUPER",
   "BLOCK_WIN",
 ]);
 /**
@@ -75,6 +77,7 @@ const EVENT_LABEL: Partial<Record<EventType, string>> = {
   SPIKE_POINT: "Spike",
   SPIKE_TOOL: "Checkout",
   SERVE_ACE: "Ace",
+  SERVE_SUPER: "Super Serve",
   BLOCK_WIN: "Block",
   SPIKE_ERR: "Attack error",
   SERVE_ERR: "Service error",
@@ -99,6 +102,10 @@ export interface RallyOutcome {
   /** True when a side-out was won on the first attack (first-ball side-out). */
   firstBall: boolean;
   type: EventType;
+  /** Points the rally was worth: two on a PVL Super Point or Super Serve. */
+  points: 1 | 2;
+  /** The side that called a Super Point on this rally, if one did. */
+  superPoint: "home" | "away" | null;
 }
 
 /**
@@ -120,6 +127,9 @@ export function rallyOutcomes(
   let curSet = 0;
   let server: "home" | "away" = "home";
   let firstContactWasReceive = false;
+  // A Super Point called and not yet played: it makes the next rally of the
+  // set worth two, and dies with the set if that rally never comes.
+  let call: "home" | "away" | null = null;
 
   for (const e of ordered) {
     const side: "home" | "away" = e.teamId === homeTeamId ? "home" : "away";
@@ -129,6 +139,12 @@ export function rallyOutcomes(
       // Alternate first server by set (odd → home, even → away).
       server = curSet % 2 === 1 ? "home" : "away";
       firstContactWasReceive = false;
+      call = null;
+    }
+
+    if (e.type === "SUPER_POINT") {
+      call = side;
+      continue;
     }
 
     if (e.type === "RECV_PERFECT" || e.type === "RECV_GOOD") {
@@ -152,7 +168,10 @@ export function rallyOutcomes(
         firstContactWasReceive &&
         (e.type === "SPIKE_POINT" || e.type === "SPIKE_TOOL"),
       type: e.type,
+      points: rallyPoints(e.type, call !== null),
+      superPoint: call,
     });
+    call = null;
     server = scorer; // winner serves next
     firstContactWasReceive = false;
   }
@@ -168,8 +187,8 @@ export function progression(
   let home = 0;
   let away = 0;
   return outcomes.map((o, i) => {
-    if (o.scorer === "home") home++;
-    else away++;
+    if (o.scorer === "home") home += o.points;
+    else away += o.points;
     return {
       rally: i + 1,
       setNo: o.setNo,
@@ -177,7 +196,7 @@ export function progression(
       away,
       margin: home - away,
       scorer: o.scorer,
-      label: `${EVENT_LABEL[o.type] ?? o.type} · ${o.scorer === "home" ? "home" : "away"}`,
+      label: `${o.superPoint ? "Super Point · " : ""}${EVENT_LABEL[o.type] ?? o.type} · ${o.scorer === "home" ? "home" : "away"}`,
     };
   });
 }
@@ -217,6 +236,8 @@ function countByType(
 }
 
 const num = (v: number | undefined) => v ?? 0;
+/** Aces, the PVL Super Serve included: it is an ace worth two. */
+const aceCount = (c: Partial<Record<EventType, number>>) => num(c.SERVE_ACE) + num(c.SERVE_SUPER);
 const pct = (n: number, d: number): number | null =>
   d > 0 ? Math.round((n / d) * 1000) / 10 : null;
 
@@ -343,7 +364,7 @@ function teamStatLine(
   const kills = num(c.SPIKE_POINT) + num(c.SPIKE_TOOL);
   const attackErr = num(c.SPIKE_ERR) + num(c.SPIKE_BLOCKED);
   const attackAttempts = kills + num(c.SPIKE_IN) + attackErr;
-  const aces = num(c.SERVE_ACE);
+  const aces = aceCount(c);
   const serveAttempts = aces + num(c.SERVE_IN) + num(c.SERVE_ERR);
   const serveErr = num(c.SERVE_ERR);
   const recvAttempts = num(c.RECV_PERFECT) + num(c.RECV_GOOD) + num(c.RECV_POOR) + num(c.RECV_ERR);
@@ -432,7 +453,7 @@ function comparison(
     { key: "points", label: "Points", home: homePts, away: awayPts },
     { key: "sets", label: "Sets Won", home: tally.home, away: tally.away, max: match.totalSets },
     { key: "kills", label: "Attack Points", home: attackPoints(ch), away: attackPoints(ca) },
-    { key: "aces", label: "Aces", home: num(ch.SERVE_ACE), away: num(ca.SERVE_ACE) },
+    { key: "aces", label: "Aces", home: aceCount(ch), away: aceCount(ca) },
     { key: "blocks", label: "Blocks", home: num(ch.BLOCK_WIN), away: num(ca.BLOCK_WIN) },
     { key: "digs", label: "Digs", home: num(ch.DIG_SUPER) + num(ch.DIG_SAVE), away: num(ca.DIG_SUPER) + num(ca.DIG_SAVE) },
     { key: "attackPct", label: "Attack %", home: attackPct(ch), away: attackPct(ca), unit: "%", max: 100 },
@@ -745,7 +766,7 @@ function serveOutcomes(
     hint: "Aces, serves in play, and service errors.",
     shape: "pie",
     data: [
-      { key: "ace", label: "Aces", value: num(ch.SERVE_ACE) + num(ca.SERVE_ACE), tone: "accent" },
+      { key: "ace", label: "Aces", value: aceCount(ch) + aceCount(ca), tone: "accent" },
       { key: "in", label: "In play", value: num(ch.SERVE_IN) + num(ca.SERVE_IN), tone: "azure" },
       { key: "err", label: "Errors", value: num(ch.SERVE_ERR) + num(ca.SERVE_ERR), tone: "err" },
     ],

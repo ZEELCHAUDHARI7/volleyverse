@@ -150,6 +150,11 @@ const COUNTERS: Record<EventType, (l: PlayerLine) => void> = {
     l.serveAttempts++;
     l.aces++;
   },
+  // PVL Super Serve: an ace worth two. Counted once, like any ace.
+  SERVE_SUPER: (l) => {
+    l.serveAttempts++;
+    l.aces++;
+  },
   SERVE_IN: (l) => {
     l.serveAttempts++;
   },
@@ -186,6 +191,9 @@ const COUNTERS: Record<EventType, (l: PlayerLine) => void> = {
   FAULT_ROTATION: (l) => {
     l.errors++;
   },
+  // A team's call, not a contact: it names the caller's P1 only because every
+  // event row needs a player. No player statistic moves.
+  SUPER_POINT: () => {},
 };
 
 /** The headline rate depends on what the position is on court to do. */
@@ -349,6 +357,7 @@ export function sideTotals(events: StatEvent[], teamId: string): SideTotals {
         t.errors++;
         break;
       case "SERVE_ACE":
+      case "SERVE_SUPER":
         t.aces++;
         t.serveAttempts++;
         t.earned++;
@@ -485,7 +494,7 @@ export interface SeasonRecord {
 }
 
 const RECORD_EVENT: Record<RecordStat, EventType[]> = {
-  aces: ["SERVE_ACE"],
+  aces: ["SERVE_ACE", "SERVE_SUPER"],
   superDigs: ["DIG_SUPER"],
   // Tools count towards the points record: they are points, and a night of
   // clever hitting is as much a record as a night of powerful hitting.

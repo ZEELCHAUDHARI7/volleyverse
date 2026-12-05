@@ -257,6 +257,7 @@ export type EventType =
   | "BLOCK_TOOLED" // the spiker used this blocker to score. NOT rally-ending
   // Serving
   | "SERVE_ACE" // untouched serve, instant point
+  | "SERVE_SUPER" // PVL Super Serve: an ace no receiver touched, worth two
   | "SERVE_IN" // serve in play
   | "SERVE_ERR" // service error
   // Defence
@@ -269,7 +270,11 @@ export type EventType =
   | "FAULT_NET" // touched the net
   | "FAULT_FOUR_HITS" // four contacts on one side
   | "FAULT_DOUBLE" // double contact / lift
-  | "FAULT_ROTATION"; // out of rotation at service
+  | "FAULT_ROTATION" // out of rotation at service
+  // PVL calls — not a contact. The calling team's Super Point: the next
+  // rally of the set is worth two to whoever wins it (pvl-rules.ts). Every
+  // row needs a player, so it names the caller's P1 at the call.
+  | "SUPER_POINT";
 
 export interface StatEvent {
   id: string;

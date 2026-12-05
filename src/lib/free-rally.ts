@@ -54,7 +54,9 @@ export const FAULT_EVENT: Record<FaultKind, EventType> = {
  */
 export type AttackKind = "KILL" | "TOOL";
 export type FailKind = "BLOCKED" | "ERROR";
-export type TapKind = AttackKind | FailKind;
+/** PVL: the serve's own refinement, an untouched ace worth two. */
+export type ServeKind = "SUPER_SERVE";
+export type TapKind = AttackKind | FailKind | ServeKind;
 
 /** The two kinds that involve an opponent, and therefore need one named. */
 export type DuelKind = "TOOL" | "BLOCKED";
@@ -107,10 +109,12 @@ export function resolveTap(
   kind?: TapKind,
 ): TapResolution {
   if (isServeTap(state, tappedSide, isServer)) {
-    // A serve has no blocker on the other end, so the refinement is ignored
-    // rather than trusted: the screen must not be able to turn an ace into a
-    // tool by leaving a stale selection behind.
-    if (outcome === "WIN") return { event: "SERVE_ACE", pointTo: tappedSide };
+    // A serve has no blocker on the other end, so any attack refinement is
+    // ignored rather than trusted: the screen must not be able to turn an ace
+    // into a tool by leaving a stale selection behind. The one refinement a
+    // serve has is the PVL Super Serve, an ace worth two.
+    if (outcome === "WIN")
+      return { event: kind === "SUPER_SERVE" ? "SERVE_SUPER" : "SERVE_ACE", pointTo: tappedSide };
     if (outcome === "LOSE") return { event: "SERVE_ERR", pointTo: other(tappedSide) };
     return { event: "SERVE_IN", pointTo: null };
   }

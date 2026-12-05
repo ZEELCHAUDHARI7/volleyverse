@@ -235,6 +235,34 @@ t("no fault event is a SPIKE_ event", () => {
   }
 });
 
+qa.suite("PVL Super Serve");
+
+t("the server's Super Serve is a SERVE_SUPER, point to the server", () => {
+  assert.deepEqual(resolveTap(open(), "US", true, "WIN", "SUPER_SERVE"), {
+    event: "SERVE_SUPER",
+    pointTo: "US",
+  });
+});
+
+t("a plain ace stays a SERVE_ACE", () => {
+  assert.equal(resolveTap(open(), "US", true, "WIN").event, "SERVE_ACE");
+});
+
+t("Super Serve cannot turn a missed serve into a point", () => {
+  assert.deepEqual(resolveTap(open(), "US", true, "LOSE", "SUPER_SERVE"), {
+    event: "SERVE_ERR",
+    pointTo: "OPP",
+  });
+});
+
+t("after the serve, a Super Serve refinement is ignored: it is a plain spike", () => {
+  assert.equal(resolveTap(mid(), "US", true, "WIN", "SUPER_SERVE").event, "SPIKE_POINT");
+});
+
+t("a Super Serve is not a duel", () => {
+  assert.equal(isDuel("SUPER_SERVE"), false);
+});
+
 qa.suite("Acceptance");
 
 t("the same attacker twice in one rally is two spike attempts", () => {
