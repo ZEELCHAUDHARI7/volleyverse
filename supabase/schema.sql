@@ -200,9 +200,11 @@ create table stat_events (
     'RECV_PERFECT','RECV_GOOD','RECV_POOR','RECV_ERR',
     'SET_ASSIST','SET_GOOD','SET_ERR',
     'BLOCK_WIN','BLOCK_MISS','BLOCK_TOOLED',
-    'SERVE_ACE','SERVE_IN','SERVE_ERR',
+    'SERVE_ACE','SERVE_SUPER','SERVE_IN','SERVE_ERR',
     'DIG_SUPER','DIG_SAVE','DIG_FAIL',
-    'FAULT_NET','FAULT_FOUR_HITS','FAULT_DOUBLE','FAULT_ROTATION'
+    'FAULT_NET','FAULT_FOUR_HITS','FAULT_DOUBLE','FAULT_ROTATION',
+    -- PVL: a team's Super Point call, logged before the serve. Not a contact.
+    'SUPER_POINT'
   )),
   -- The opponent on the other end of a duel at the net: the blocker on a
   -- SPIKE_TOOL or SPIKE_BLOCKED, the spiker on a BLOCK_WIN or BLOCK_TOOLED.
@@ -231,15 +233,15 @@ select
         or (t.id = m.away_team_id and s.away_points > s.home_points))) as sets_won,
   (select coalesce(sum(case when t.id = m.home_team_id then s.home_points else s.away_points end), 0)
     from match_sets s where s.match_id = m.id) as points,
-  count(*) filter (where e.type = 'SERVE_ACE') as aces,
+  count(*) filter (where e.type in ('SERVE_ACE','SERVE_SUPER')) as aces,
   count(*) filter (where e.type = 'BLOCK_WIN') as blocks,
   count(*) filter (where e.type in ('SPIKE_ERR','SPIKE_BLOCKED','SERVE_ERR','RECV_ERR','SET_ERR','BLOCK_MISS','DIG_FAIL')) as errors,
   -- Attack % counts tools as points and blocked attacks as attempts, matching
   -- teamStatLine in src/lib/analytics/volleyball.ts. A tool is a point.
   round(100.0 * count(*) filter (where e.type in ('SPIKE_POINT','SPIKE_TOOL'))
     / nullif(count(*) filter (where e.type in ('SPIKE_POINT','SPIKE_TOOL','SPIKE_IN','SPIKE_ERR','SPIKE_BLOCKED')), 0), 1) as attack_pct,
-  round(100.0 * count(*) filter (where e.type in ('SERVE_ACE','SERVE_IN'))
-    / nullif(count(*) filter (where e.type in ('SERVE_ACE','SERVE_IN','SERVE_ERR')), 0), 1) as service_pct,
+  round(100.0 * count(*) filter (where e.type in ('SERVE_ACE','SERVE_SUPER','SERVE_IN'))
+    / nullif(count(*) filter (where e.type in ('SERVE_ACE','SERVE_SUPER','SERVE_IN','SERVE_ERR')), 0), 1) as service_pct,
   round(100.0 * count(*) filter (where e.type in ('RECV_PERFECT','RECV_GOOD'))
     / nullif(count(*) filter (where e.type in ('RECV_PERFECT','RECV_GOOD','RECV_POOR','RECV_ERR')), 0), 1) as reception_pct
 from matches m
