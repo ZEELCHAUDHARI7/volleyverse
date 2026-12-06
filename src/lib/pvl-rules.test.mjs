@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { createRunner } from "./console-ui.mjs";
 import {
-  SUPER_POINT_BELOW,
+  SUPER_POINT_MAX,
   rallyPoints,
   superPointUsed,
   superPointBlocked,
@@ -59,14 +59,17 @@ qa.suite("Who may call a Super Point");
 
 const open = { score: 4, used: false, rallyStarted: false, called: false, setOver: false };
 
-t("a team under 11 points, before the serve, may call it", () => {
-  assert.equal(SUPER_POINT_BELOW, 11);
+t("a team on 12 points or fewer, before the serve, may call it", () => {
+  // The league's rule as the owner confirmed it on 2026-12-06: up to 12.
+  assert.equal(SUPER_POINT_MAX, 12);
   assert.equal(superPointBlocked(open), null);
-  assert.equal(superPointBlocked({ ...open, score: 10 }), null);
+  assert.equal(superPointBlocked({ ...open, score: 11 }), null);
+  assert.equal(superPointBlocked({ ...open, score: 12 }), null);
 });
 
-t("from 11 points on, it can no longer be called", () => {
-  assert.match(superPointBlocked({ ...open, score: 11 }), /11/);
+t("from 13 points on, it can no longer be called", () => {
+  assert.match(superPointBlocked({ ...open, score: 13 }), /12/);
+  assert.match(superPointBlocked({ ...open, score: 14 }), /12/);
 });
 
 t("once per set: a team that used it cannot call it again", () => {

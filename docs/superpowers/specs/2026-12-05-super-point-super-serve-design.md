@@ -16,7 +16,9 @@ Admins are the only scorers. Live-scoring traffic is out of scope.
 ## Rules as built (from Khel Now / MyKhel PVL rule write-ups; volleyballworld.com refuses fetches)
 
 - One Super Point per team per set, callable only while that team has
-  fewer than 11 points, and only before the serve.
+  12 points or fewer, and only before the serve. (Built as "fewer than 11"
+  from the 2023 write-ups; changed to 12 on 2026-12-06, as the owner confirmed
+  the league's rule. A lost call giving the opponent 2 was confirmed then too.)
 - A rally is worth 2 when a Super Point was called on it or it ended on a
   Super Serve. Never 4: the two do not stack.
 - A set to 15 goes to the first team to reach 15. A two-point lead is
