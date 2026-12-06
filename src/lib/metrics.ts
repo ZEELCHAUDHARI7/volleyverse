@@ -545,7 +545,9 @@ export function breaksRecord(
 
 // ---------------------------------------------------------------------
 // Standings — derived per tournament (or group) from completed matches.
-// In PostgreSQL this is the `standings` view; identical math.
+// Ranked as PVL ranks its table: league points, then set difference, then
+// point difference. (The PostgreSQL `standings` view has the same points but
+// still orders ties by wins; nothing in the app reads it.)
 // ---------------------------------------------------------------------
 
 export interface StandingRow {
@@ -624,10 +626,8 @@ export function standings(matches: Match[]): StandingRow[] {
   const sorted = [...rows.values()].sort(
     (a, b) =>
       b.points - a.points ||
-      b.won - a.won ||
-      b.setsWon / Math.max(1, b.setsLost) - a.setsWon / Math.max(1, a.setsLost) ||
-      b.pointsFor / Math.max(1, b.pointsAgainst) -
-        a.pointsFor / Math.max(1, a.pointsAgainst),
+      b.setsWon - b.setsLost - (a.setsWon - a.setsLost) ||
+      b.pointsFor - b.pointsAgainst - (a.pointsFor - a.pointsAgainst),
   );
   sorted.forEach((r, i) => (r.rank = i + 1));
   return sorted;
