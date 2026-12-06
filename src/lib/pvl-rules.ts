@@ -6,7 +6,7 @@ import { SET_TARGET } from "./rally.ts";
  *
  * - Super Point: a team calls it before a rally. That rally is worth two to
  *   whoever wins it, so a lost call hands the opponent two. One per team per
- *   set, and only while the caller has fewer than SUPER_POINT_BELOW points.
+ *   set, and only while the caller has SUPER_POINT_MAX points or fewer.
  * - Super Serve: an ace no receiver touched is worth two.
  * - A set to 15 goes to the first team to reach 15. A two-point lead is
  *   needed only once the set has stood level at 14-14.
@@ -17,8 +17,11 @@ import { SET_TARGET } from "./rally.ts";
  * docs/superpowers/specs/2026-12-05-super-point-super-serve-design.md.
  */
 
-/** A team may call its Super Point only while it has fewer points than this. */
-export const SUPER_POINT_BELOW = 11;
+/**
+ * A team may call its Super Point only while it has this many points or
+ * fewer: up to 12, as the league owner confirmed on 2026-12-06.
+ */
+export const SUPER_POINT_MAX = 12;
 
 /**
  * Points a rally is worth: two when a Super Point was called on it or it
@@ -59,7 +62,7 @@ export function superPointBlocked(c: SuperPointCheck): string | null {
   if (c.setOver) return "The set is over";
   if (c.used) return "Already used this set";
   if (c.called) return "A Super Point is already called on this rally";
-  if (c.score >= SUPER_POINT_BELOW) return `Only below ${SUPER_POINT_BELOW} points`;
+  if (c.score > SUPER_POINT_MAX) return `Only up to ${SUPER_POINT_MAX} points`;
   if (c.rallyStarted) return "Call it before the serve";
   return null;
 }
