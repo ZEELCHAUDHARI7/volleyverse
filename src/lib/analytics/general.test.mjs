@@ -18,6 +18,7 @@ import {
   winnerOnSets,
   decidedWinner,
 } from "./general.ts";
+import { standings } from "../metrics.ts";
 
 const qa = createRunner({
   title: "VOLLEYTICS QA AGENT",
@@ -241,6 +242,61 @@ t("a drawn set counts for neither side", () => {
 
 t("removing every set score leaves no winner", () => {
   assert.equal(winnerOnSets(match({ status: "completed", winnerTeamId: HOME, setScores: [] })), null);
+});
+
+// =====================================================================
+qa.suite("The league table, ranked the way PVL ranks it");
+
+/** A finished match between two teams, from its set scores. */
+const result = (id, homeTeamId, awayTeamId, sets) => {
+  const m = match({ id, homeTeamId, awayTeamId, status: "completed", published: true, setScores: sets });
+  return { ...m, winnerTeamId: winnerOnSets(m) };
+};
+const order = (rows) => rows.map((r) => r.teamId);
+const above = (rows, a, b) => order(rows).indexOf(a) < order(rows).indexOf(b);
+
+t("level on points, the better set difference ranks higher", () => {
+  // Season 5 after match 10: Kolkata (0-3 in sets, difference -3) is above
+  // Telugu (2-6, difference -4) on the official table. A set ratio puts
+  // Telugu first (2/6 beats 0/3).
+  const rows = standings([
+    result("m3", "TBH", "DT", [set(1, 15, 13), set(2, 11, 15), set(3, 12, 15), set(4, 13, 15)]),
+    result("m5", "BT", "KT", [set(1, 15, 9), set(2, 15, 11), set(3, 15, 13)]),
+    result("m7", "TBH", "KBS", [set(1, 21, 19), set(2, 15, 17), set(3, 10, 15), set(4, 12, 15)]),
+  ]);
+  const kt = rows.find((r) => r.teamId === "KT");
+  const tbh = rows.find((r) => r.teamId === "TBH");
+  assert.equal(kt.points, 0);
+  assert.equal(tbh.points, 0);
+  assert.ok(above(rows, "KT", "TBH"), order(rows).join(" "));
+});
+
+t("level on points and set difference, the better point difference ranks higher", () => {
+  // Both won 3-1. A: +10 (95-85, ratio 1.12). B: +9 (55-46, ratio 1.20).
+  const rows = standings([
+    result("a", "A", "X", [set(1, 25, 20), set(2, 25, 20), set(3, 20, 25), set(4, 25, 20)]),
+    result("b", "B", "Y", [set(1, 15, 10), set(2, 15, 11), set(3, 10, 15), set(4, 15, 10)]),
+  ]);
+  assert.ok(above(rows, "A", "B"), order(rows).join(" "));
+});
+
+t("more wins is not a tie-break: set difference, then point difference, decide", () => {
+  // Both on 3 points and -3 in sets. W won once, lost twice 0-3 (points -15).
+  // L lost three close 2-3s (points -6), so L ranks higher.
+  const close = [set(1, 15, 13), set(2, 15, 13), set(3, 13, 15), set(4, 13, 15), set(5, 13, 15)];
+  const rows = standings([
+    result("w1", "W", "O1", [set(1, 15, 10), set(2, 15, 10), set(3, 15, 10)]),
+    result("w2", "W", "O2", [set(1, 10, 15), set(2, 10, 15), set(3, 10, 15)]),
+    result("w3", "W", "O3", [set(1, 10, 15), set(2, 10, 15), set(3, 10, 15)]),
+    result("l1", "L", "O4", close),
+    result("l2", "L", "O5", close),
+    result("l3", "L", "O6", close),
+  ]);
+  const w = rows.find((r) => r.teamId === "W");
+  const l = rows.find((r) => r.teamId === "L");
+  assert.equal(w.points, 3);
+  assert.equal(l.points, 3);
+  assert.ok(above(rows, "L", "W"), order(rows).join(" "));
 });
 
 qa.finish();
