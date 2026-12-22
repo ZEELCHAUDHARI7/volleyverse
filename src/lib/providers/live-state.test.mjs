@@ -9,7 +9,7 @@
 import assert from "node:assert/strict";
 import { createClient } from "@supabase/supabase-js";
 import { createRunner } from "../console-ui.mjs";
-import { pushLiveState } from "./live-state.ts";
+import { pushLiveState, subscribeLiveState } from "./live-state.ts";
 
 const qa = createRunner({
   title: "VOLLEYTICS QA AGENT",
@@ -30,11 +30,19 @@ const BOARD = {
   rally: { serving: "US" },
 };
 
+/** A socket that never connects: channels stay "joining", no network. */
+class SilentSocket {
+  readyState = 0;
+  send() {}
+  close() {}
+}
+
 /** A real client whose network is a recorder answering with `respond()`. */
 function recordingClient(respond = () => new Response(null, { status: 201 })) {
   const requests = [];
   const client = createClient("https://qa.supabase.co", "anon-key", {
     auth: { persistSession: false, autoRefreshToken: false },
+    realtime: { transport: SilentSocket },
     global: {
       fetch: async (input, init = {}) => {
         const url = new URL(typeof input === "string" ? input : input.url);
@@ -170,6 +178,59 @@ const localOk = await pushLiveState("m1", BOARD);
 
 t("with Supabase not configured nothing is sent and it resolves false", () => {
   assert.equal(localOk, false);
+});
+
+// =====================================================================
+qa.suite("Viewers → live feed");
+
+// The home page shows one live match in two places (the match card and the
+// live strip), so two viewers watch the same match on one client. supabase-js
+// hands back the existing channel for a repeated name, and adding a listener
+// to a channel that is already subscribed throws: that crashed the home page
+// whenever a match was live.
+const viewers = recordingClient(
+  () => new Response("null", { status: 200, headers: { "content-type": "application/json" } }),
+);
+const changeFor = (filter, state) =>
+  viewers.client
+    .getChannels()
+    .flatMap((c) => c.bindings.postgres_changes ?? [])
+    .filter((b) => b.filter.filter === filter)
+    .forEach((b) => b.callback({ new: { state } }));
+
+const seenA = [];
+const seenB = [];
+let unsubA;
+let unsubB;
+
+t("two viewers of the same match can subscribe on one client", () => {
+  unsubA = subscribeLiveState("m1", (s) => seenA.push(s), viewers.client);
+  unsubB = subscribeLiveState("m1", (s) => seenB.push(s), viewers.client);
+});
+
+t("a change to that match reaches both viewers", () => {
+  changeFor("match_id=eq.m1", BOARD);
+  assert.deepEqual(seenA, [BOARD]);
+  assert.deepEqual(seenB, [BOARD]);
+});
+
+t("one viewer leaving does not silence the other", () => {
+  unsubA();
+  changeFor("match_id=eq.m1", { ...BOARD, usScore: 15 });
+  assert.equal(seenA.length, 1);
+  assert.equal(seenB.length, 2);
+  assert.equal(seenB[1].usScore, 15);
+});
+
+t("a viewer can resubscribe straight after leaving (remount)", () => {
+  unsubB();
+  const again = subscribeLiveState("m1", () => {}, viewers.client);
+  again();
+});
+
+t("with Supabase not configured subscribing is a no-op", () => {
+  const unsub = subscribeLiveState("m1", () => {});
+  unsub();
 });
 
 qa.finish();

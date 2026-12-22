@@ -94,6 +94,9 @@ async function write(
   return true;
 }
 
+/** Numbers each subscription so no two share a channel name. */
+let subscriptionSeq = 0;
+
 /**
  * Subscribe to a match's live state. Calls `onChange` with the current
  * state immediately (initial fetch) and on every remote update/delete.
@@ -102,8 +105,8 @@ async function write(
 export function subscribeLiveState(
   matchId: string,
   onChange: (state: LiveScoreboard | null) => void,
+  supabase: SupabaseClient | null = getSupabase(),
 ): () => void {
-  const supabase = getSupabase();
   if (!supabase) return () => {};
 
   let active = true;
@@ -117,8 +120,15 @@ export function subscribeLiveState(
       if (active && data) onChange((data.state as LiveScoreboard) ?? null);
     });
 
+  // One channel per subscription, never per match. A page can watch one match
+  // from two components (the home page's match card and live strip), and
+  // supabase-js returns the existing channel for a repeated name, which throws
+  // when a second listener is added after subscribe(). A removed channel also
+  // lingers under its name until the server confirms the leave, so a remount
+  // would pick up the dying one. The match filter below is what selects the
+  // rows; the name only has to be unique.
   const channel = supabase
-    .channel(`volleytics:live:${matchId}`)
+    .channel(`volleytics:live:${matchId}:${++subscriptionSeq}`)
     .on(
       "postgres_changes",
       {
